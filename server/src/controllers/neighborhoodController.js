@@ -1,3 +1,4 @@
+import { nearby as near } from '../services/spatialService.js';
 import * as svc from '../services/neighborhoodService.js';
 import { ok, created } from '../utils/respond.js';
 
@@ -8,6 +9,8 @@ export const search = h(async (req, res) => {
   const r = await svc.search(q, svc.weightsFor(req, weights));
   ok(res, r.items, r.meta);
 });
+export const nearby = h(async (req, res) => ok(res, await near(req.valid.query)));
+export const amenities = h(async (req, res) => ok(res, await near(req.valid.query, true)));
 export const facets = h(async (_req, res) => ok(res, await svc.facets()));
 export const profile = h(async (req, res) => ok(res, await svc.profile(req.valid.params.id, svc.weightsFor(req, req.valid.query.weights))));
 export const metrics = h(async (req, res) => ok(res, await svc.metrics(req.valid.params.id)));

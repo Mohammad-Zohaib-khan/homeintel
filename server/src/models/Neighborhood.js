@@ -1,3 +1,5 @@
+import { spatial } from './spatial.js';
+import { searchFields } from '../utils/geo.js';
 import mongoose from 'mongoose';
 import { GRANULARITY, ORIGINS } from '@homeintel/shared';
 
@@ -5,6 +7,8 @@ const schema = new mongoose.Schema({
   slug: { type: String, required: true, unique: true, maxlength: 120 },
   name: { type: String, required: true, trim: true, maxlength: 120 },
   searchKey: { type: String, required: true, index: true },          // lowercased "name city state" for prefix search
+  nameKey: String,
+  searchTerms: { type: [String], index: true, default: undefined },
   locality: { type: String, maxlength: 120 },
   city: { type: String, required: true, maxlength: 80 },
   district: { type: String, maxlength: 80 },
@@ -18,6 +22,9 @@ const schema = new mongoose.Schema({
   granularity: { type: String, enum: GRANULARITY, default: 'neighborhood' },
   origin: { type: String, enum: ORIGINS, required: true },               // seed rows are demo data
   geocodeSource: { provider: String, ref: String, license: String },
+  dataRevision: { type: Number, default: 0 },
+  ingestionJob: String,
+  providerJobs: { type: mongoose.Schema.Types.Mixed, default: {} },
   ingestion: {
     status: { type: String, enum: ['idle', 'queued', 'running', 'complete', 'partial', 'failed'], default: 'idle' },
     lastRunAt: Date,
@@ -26,6 +33,15 @@ const schema = new mongoose.Schema({
   },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true });
+
+schema.plugin(spatial);
+schema.pre('validate', function () {
+  if (this.searchKey) Object.assign(this, searchFields(this.name, this.searchKey));
+});
+schema.index({ city: 1, state: 1 });
+schema.index({ state: 1 });
+schema.index({ name: 1, _id: 1 }, { collation: { locale: 'en' } });
+schema.index({ 'ingestion.lastRunAt': 1 });
 
 schema.methods.toSummary = function toSummary() {
   return {

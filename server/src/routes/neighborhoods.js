@@ -7,6 +7,8 @@ import * as c from '../controllers/neighborhoodController.js';
 
 const r = Router();
 r.get('/search', searchLimiter, optionalAuth, validate({ query: v.searchQuery }), c.search);
+r.get('/nearby', searchLimiter, validate({ query: v.nearbyQuery }), c.nearby);
+r.get('/amenities/nearby', searchLimiter, validate({ query: v.amenityQuery }), c.amenities);
 r.get('/facets', c.facets);
 r.get('/lookup', searchLimiter, requireAuth, validate({ query: v.lookupQuery }), c.lookup);
 r.post('/', authLimiter, requireAuth, validate({ body: v.createBody }), c.create);

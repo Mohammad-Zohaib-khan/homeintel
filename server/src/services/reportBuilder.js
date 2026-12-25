@@ -15,8 +15,7 @@ function fmt(m) {
   return `${Math.round(m.value * 10) / 10} ${m.unit}`;
 }
 
-export function buildNeighborhoodSection(nb, metrics, weights, flags = []) {
-  const score = scoreNeighborhood(metrics, weights);
+export function buildNeighborhoodSection(nb, metrics, weights, flags = [], score = scoreNeighborhood(metrics, weights)) {
   const scored = score.categories.filter((c) => c.score != null && c.weight > 0);
   const strengths = scored.filter((c) => c.score >= 65).sort((a, b) => b.score - a.score).slice(0, 3);
   const concerns = scored.filter((c) => c.score < 50).sort((a, b) => a.score - b.score).slice(0, 3);
@@ -29,7 +28,7 @@ export function buildNeighborhoodSection(nb, metrics, weights, flags = []) {
     strengths: strengths.map((c) => ({ id: c.id, text: `${c.label} scores ${r(c.score)} (${c.band.toLowerCase()}). ${c.metrics.slice().sort((a, b) => b.contribution - a.contribution)[0]?.explanation ?? ''}`.trim() })),
     concerns: concerns.map((c) => ({ id: c.id, text: `${c.label} scores ${r(c.score)} (${c.band.toLowerCase()}). ${c.metrics.slice().sort((a, b) => a.score - b.score)[0]?.explanation ?? ''}`.trim() })),
     missing: score.categories.filter((c) => c.score == null).map((c) => ({ id: c.id, text: `${c.label}: ${c.note}` })),
-    evidence: metrics.map((m) => ({ key: m.key, label: m.label, category: label(m.category), value: fmt(m), covers: GRANULARITY_LABEL[m.granularity], scope: m.scope, origin: m.origin, source: m.sourceKey, collectedAt: m.collectedAt })),
+    evidence: metrics.map((m) => ({ id: m.evidenceId, freshness: m.freshness, synthetic: m.synthetic, observedAt: m.observedAt ?? null, unit: m.unit, key: m.key, label: m.label, category: label(m.category), value: fmt(m), covers: GRANULARITY_LABEL[m.granularity], scope: m.scope, origin: m.origin, source: m.sourceKey, collectedAt: m.collectedAt })),
     caveats: [
       ...(score.dataMix.isDemo ? ['This section uses synthetic demo data. It does not describe the real place and must not inform a decision.'] : []),
       ...coarse.map((m) => `${m.label} is a ${GRANULARITY_LABEL[m.granularity].toLowerCase()} figure and does not describe this neighborhood specifically.`),
@@ -40,11 +39,11 @@ export function buildNeighborhoodSection(nb, metrics, weights, flags = []) {
 }
 
 export function buildReport({ title, neighborhoods, weights }) {
-  const sections = neighborhoods.map(({ nb, metrics, flags }) => buildNeighborhoodSection(nb, metrics, weights, flags));
+  const sections = neighborhoods.map(({ nb, metrics, flags, score }) => buildNeighborhoodSection(nb, metrics, weights, flags, score));
   const kind = sections.length > 1 ? 'comparison' : 'profile';
   let comparison = null;
   if (kind === 'comparison') {
-    const entries = neighborhoods.map(({ nb, metrics }) => ({ id: String(nb._id), score: scoreNeighborhood(metrics, weights) }));
+    const entries = neighborhoods.map(({ nb, metrics, score }) => ({ id: String(nb._id), score: score ?? scoreNeighborhood(metrics, weights) }));
     const c = compareScores(entries);
     const name = Object.fromEntries(neighborhoods.map(({ nb }) => [String(nb._id), nb.name]));
     comparison = {
@@ -63,6 +62,6 @@ export function buildReport({ title, neighborhoods, weights }) {
       sourceKeys,
       disclaimer: 'This report summarises public and open data collected by HomeIntel at the time shown. It is not a property valuation, legal, or financial advice. Verify important facts on site and with official records before deciding.',
     },
-    containsDemoData: sections.some((s) => s.isDemo),
+    containsDemoData: sections.some((s) => s.isDemo || s.evidence.some((e) => e.synthetic)),
   };
 }

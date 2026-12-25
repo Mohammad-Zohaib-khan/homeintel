@@ -14,6 +14,19 @@ test('health endpoint returns envelope', async () => {
   server.close();
 });
 
+test('database outage affects readiness but leaves liveness and correlation intact', async (t) => {
+  const { closeRedis } = await import('../src/services/operations.js');
+  const server = createApp().listen(0);
+  t.after(() => { server.close(); closeRedis(); });
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/health/';
+  const ready = await fetch(base + 'ready');
+  assert.equal(ready.status, 503);
+  assert.deepEqual((await ready.json()).data, { ready: false, mongodb: false, redis: true });
+  const live = await fetch(base + 'live', { headers: { 'X-Request-Id': 'request-1234' } });
+  assert.equal(live.status, 200);
+  assert.equal(live.headers.get('x-request-id'), 'request-1234');
+});
+
 test('unknown route returns structured 404', async () => {
   const server = createApp().listen(0);
   const { port } = server.address();

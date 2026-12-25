@@ -14,7 +14,7 @@ import { Report } from '../models/Report.js';
 import { AIRun } from '../models/AIRun.js';
 import { freshness } from '../scoring/engine.js';
 import { qualityFlags } from './neighborhoodService.js';
-import { enqueueIngestion, ingestionQueueState, isIngestionActive } from '../ingestion/pipeline.js';
+import { enqueueIngestion, ingestionQueueState, enqueueMany } from '../ingestion/queue.js';
 import { revokeAllForUser } from './tokenService.js';
 import { audit } from './auditService.js';
 import { AppError } from '../utils/AppError.js';
@@ -49,7 +49,7 @@ async function localityRows(now = new Date()) {
       row: {
         id: String(n._id), slug: n.slug, name: n.name, city: n.city, state: n.state, origin: n.origin,
         data, metrics: { live, seed, stale },
-        ingestion: { status: isIngestionActive(n._id) ? 'running' : n.ingestion?.status ?? 'idle', lastRunAt: n.ingestion?.lastRunAt ?? null, lastSuccessAt: n.ingestion?.lastSuccessAt ?? null, providers, failing },
+        ingestion: { status: n.ingestion?.status ?? 'idle', lastRunAt: n.ingestion?.lastRunAt ?? null, lastSuccessAt: n.ingestion?.lastSuccessAt ?? null, providers, failing },
         needsAttention: failing > 0 || stale > 0 || data !== 'live',
       },
     };
@@ -76,7 +76,7 @@ export async function overview() {
   const nbNames = new Map(rows.map((r) => [String(r.n._id), r.n.name]));
   return {
     localities: { total: rows.length, live: count('live'), demo: count('demo'), empty: count('empty'), failing: rows.filter((r) => r.row.ingestion.failing).length, withStale: rows.filter((r) => r.row.metrics.stale).length },
-    ingestion: { runs24h: runs24, failed24h: failed24, queue: ingestionQueueState(), recentFailures: recentFailures.map((r) => ({ id: String(r._id), locality: nbNames.get(String(r.neighborhoodId)) ?? 'Removed locality', provider: r.provider, error: r.error ?? null, at: r.startedAt })) },
+    ingestion: { runs24h: runs24, failed24h: failed24, queue: await ingestionQueueState(), recentFailures: recentFailures.map((r) => ({ id: String(r._id), locality: nbNames.get(String(r.neighborhoodId)) ?? 'Removed locality', provider: r.provider, error: r.error ?? null, at: r.startedAt })) },
     users: { total: users, admins, withMfa: mfaUsers, locked: lockedUsers },
     security: { failures24h: sec24, sessionTheftAlerts7d: reuse7 },
     ai: { runs24h: aiRuns24 },
@@ -96,7 +96,7 @@ export async function refreshLocality(req, id) {
   if (!mongoose.isValidObjectId(id) || String(id).length !== 24) throw AppError.notFound();
   const nb = await Neighborhood.findById(id);
   if (!nb) throw AppError.notFound('Locality not found');
-  const queued = enqueueIngestion(nb._id, 'admin', { force: true });
+  const queued = await enqueueIngestion(nb._id, 'admin', { force: true, requestId: req.id });
   await audit(req, 'admin.locality_refresh', { userId: req.user._id, meta: { slug: nb.slug, queued } });
   return { queued, status: queued ? 'queued' : 'already_running' };
 }
@@ -104,7 +104,7 @@ export async function refreshLocality(req, id) {
 export async function refreshStale(req, { olderThanHours = 24, limit = 50 }) {
   const before = new Date(Date.now() - olderThanHours * 3600e3);
   const targets = await Neighborhood.find({ $or: [{ 'ingestion.lastRunAt': null }, { 'ingestion.lastRunAt': T({ $lt: before }) }] }, { _id: 1, slug: 1 }).limit(limit);
-  const queued = targets.filter((n) => enqueueIngestion(n._id, 'admin', { force: true })).map((n) => n.slug);
+  const queued = await enqueueMany(targets, 'admin', { force: true, requestId: req.id });
   await audit(req, 'admin.refresh_stale', { userId: req.user._id, meta: { olderThanHours, queued: queued.length } });
   return { queued, considered: targets.length };
 }

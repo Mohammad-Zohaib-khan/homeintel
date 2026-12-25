@@ -61,9 +61,9 @@ function safeLookup(hostname, options, cb) {
 }
 
 // Default transport: node:https with the validating lookup. Tests replace it via setTransport().
-function httpsTransport({ url, method, headers, body, timeoutMs, maxBytes }) {
+function httpsTransport({ url, method, headers, body, timeoutMs, maxBytes, signal }) {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, { method, headers, lookup: safeLookup, timeout: timeoutMs }, (res) => {
+    const req = https.request(url, { method, headers, lookup: safeLookup, signal, timeout: timeoutMs }, (res) => {
       const chunks = []; let size = 0;
       res.on('data', (c) => {
         size += c.length;
@@ -97,16 +97,17 @@ export class ProviderError extends Error {
 /**
  * @returns {Promise<{status:number, json:any, text:string}>}
  */
-export async function safeFetch(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 20000, maxBytes = 8 * 1024 * 1024, retries = 2, minIntervalMs = 0, expect = 'json' } = {}) {
+export async function safeFetch(rawUrl, { method = 'GET', headers = {}, body, timeoutMs = 20000, maxBytes = 8 * 1024 * 1024, retries = 2, minIntervalMs = 0, signal, expect = 'json' } = {}) {
   const u = assertSafeUrl(rawUrl);
   const h = { 'user-agent': 'HomeIntel/1.0 (neighborhood intelligence; contact via repository)', accept: expect === 'json' ? 'application/json' : '*/*', ...headers };
   if (body && !h['content-type']) h['content-type'] = 'application/x-www-form-urlencoded';
   let attempt = 0;
   for (;;) {
     await respectSpacing(u.hostname, minIntervalMs);
+    signal?.throwIfAborted();
     let res;
     try {
-      res = await transport({ url: u.toString(), method, headers: h, body, timeoutMs, maxBytes });
+      res = await transport({ url: u.toString(), method, headers: h, body, timeoutMs, maxBytes, signal });
     } catch (e) {
       if (e.code === 'SSRF_BLOCKED' || e.code === 'RESPONSE_TOO_LARGE') throw new ProviderError(e.message, { code: e.code });
       if (attempt < retries) { attempt++; await sleep(500 * 2 ** attempt); continue; }

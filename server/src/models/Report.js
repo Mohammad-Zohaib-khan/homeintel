@@ -7,6 +7,8 @@ const schema = new mongoose.Schema({
   kind: { type: String, enum: ['profile', 'comparison'], required: true },
   neighborhoodIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Neighborhood' }], validate: (v) => v.length >= 1 && v.length <= 4 },
   weights: { type: mongoose.Schema.Types.Mixed, required: true },
+  evidenceSnapshot: { type: String, immutable: true },
+  contentHash: String,
   content: { type: String, required: true },          // JSON string of the structured, plain-text report body
   scoringVersion: { type: String, required: true },
   containsDemoData: { type: Boolean, default: false },

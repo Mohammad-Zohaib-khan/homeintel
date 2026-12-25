@@ -45,6 +45,11 @@ export const reports = {
   remove: (id) => unwrap(api.delete(`/reports/${id}`)),
 };
 export const aiApi = {
+  documents: (signal) => unwrap(api.get('/ai/documents', { signal })),
+  addPdf: (body) => unwrap(api.post('/ai/documents/pdf', body)),
+  addDocument: (body) => unwrap(api.post('/ai/documents', body)),
+  removeDocument: (id) => unwrap(api.delete('/ai/documents/' + id)),
+  recommend: (body) => unwrap(api.post('/ai/recommendations', body)),
   analyze: (body) => unwrap(api.post('/ai/analyze', body, { timeout: 90000 })),
   runs: (signal) => unwrap(api.get('/ai/runs', { signal })),
   run: (id, signal) => unwrap(api.get(`/ai/runs/${id}`, { signal })),

@@ -12,7 +12,7 @@
     "build": "npm run build -w client",
     "start": "npm run start -w server",
     "test": "npm run test -w server && npm run test -w client",
-    "lint": "npm run lint -w server && npm run lint -w client",
+    "lint": "eslint . --max-warnings=0",
     "audit:deps": "npm audit --audit-level=high",
     "seed:localities": "node scripts/seed.js localities",
     "seed:demo": "node scripts/seed.js demo",
@@ -23,14 +23,28 @@
     "inspect:ogd": "node scripts/inspect-ogd.js",
     "webhook:refresh": "node scripts/sign-webhook.js",
     "test:e2e": "node tests/e2e/smoke.e2e.mjs",
-    "admin": "node scripts/admin.js"
+    "admin": "node scripts/admin.js",
+    "check:syntax": "npm run check:syntax -w server && npm run check:syntax -w client && node scripts/check-workflows.js",
+    "coverage": "npm run coverage -w server && npm run coverage -w client",
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "quality": "npm run check:syntax && npm run lint && npm run coverage && npm run build && npm run audit:prod && npm run audit:deps",
+    "evaluate:rag": "node scripts/evaluate-rag.js",
+    "benchmark": "node scripts/benchmark.js",
+    "test:e2e:local": "node tests/e2e/local.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "concurrently": "^9.0.1",
-    "puppeteer-core": "^25.13.0"
+    "eslint": "^10.17.0",
+    "eslint-plugin-promise": "^7.3.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-x": "^5.30.10",
+    "globals": "^17.15.1",
+    "puppeteer-core": "^25.13.0",
+    "yaml": "^2.9.1"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "type": "module"
 }

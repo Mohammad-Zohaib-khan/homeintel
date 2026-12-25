@@ -2,18 +2,27 @@
 /*
  * End-to-end smoke test through the real UI (production build + real API + seeded DB).
  *   CHROME_PATH=/path/to/chrome BASE_URL=http://localhost:4173 node tests/e2e/smoke.e2e.mjs
- * Requires: `npm run build`, `vite preview` (or SERVE_CLIENT=1), API running, `npm run seed:all` done.
+ * Requires a built client, API and seeded test database. See README for the local setup.
  */
 import puppeteer from 'puppeteer-core';
 import * as OTPAuth from 'otpauth';
+import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
 
-const BASE = process.env.BASE_URL || 'http://localhost:4173';
-const exe = process.env.CHROME_PATH;
+const local = {};
+dotenv.config({ path: fileURLToPath(new URL('../../.env.test', import.meta.url)), processEnv: local });
+const BASE = process.env.BASE_URL || local.BASE_URL || 'http://localhost:4173';
+const exe = process.env.CHROME_PATH || local.CHROME_PATH;
 if (!exe) { console.error('Set CHROME_PATH to a Chrome/Chromium binary'); process.exit(2); }
-const browser = await puppeteer.launch({ executablePath: exe, headless: true, args: ['--no-sandbox', '--disable-gpu', ...(process.env.CHROME_ARGS ? process.env.CHROME_ARGS.split(' ') : [])] });
+const browser = await puppeteer.launch({ executablePath: exe, headless: true, args: ['--disable-gpu', ...(process.env.CHROME_ARGS ? process.env.CHROME_ARGS.split(' ') : [])] });
 const page = await browser.newPage();
 await page.setViewport({ width: 1280, height: 900 });
 const consoleErrors = [];
+const authCalls = [];
+page.on('response', (response) => {
+  const path = new URL(response.url()).pathname;
+  if (path.startsWith('/api/auth/')) authCalls.push([path, response.status()]);
+});
 page.on('console', (m) => { if (m.type() === 'error' && !/tile\.openstreetmap|net::ERR|Failed to load resource/.test(m.text())) consoleErrors.push(m.text()); });
 page.on('pageerror', (e) => consoleErrors.push(e.message));
 await page.evaluateOnNewDocument(() => localStorage.setItem('hi-consent', JSON.stringify({ v: 1, preferences: true, at: 'e2e' })));
@@ -21,7 +30,6 @@ await page.evaluateOnNewDocument(() => localStorage.setItem('hi-consent', JSON.s
 let step = 0;
 const ok = (msg) => console.log(`  ✓ ${++step}. ${msg}`);
 const fail = (msg) => { console.error(`  ✗ ${msg}`); throw new Error(msg); };
-const text = () => page.evaluate(() => document.body.innerText);
 const waitText = async (re, timeout = 15000) => { await page.waitForFunction((src) => new RegExp(src, 'i').test(document.body.innerText), { timeout }, re.source); };
 // Prefers controls inside an open dialog, then <main>, then the whole page (e.g. the compare tray).
 const clickButton = async (re) => {
@@ -36,15 +44,17 @@ const fill = async (label, value) => {
   const id = await page.waitForFunction((l) => { const lab = [...document.querySelectorAll('label')].find((x) => x.innerText.trim() === l); return lab?.htmlFor || null; }, { timeout: 10000 }, label);
   const sel = `[id="${await id.jsonValue()}"]`;
   await page.focus(sel); await page.$eval(sel, (el) => el.select?.());
-  await page.keyboard.type(value);
+  await page.type(sel, value, { delay: 20 });
   const got = await page.$eval(sel, (el) => el.value);
-  if (got.replace(/\s/g, '') !== value.replace(/\s/g, '')) throw new Error(`typing into "${label}" produced "${got}"`);
+  if (got.replace(/\s/g, '') !== value.replace(/\s/g, '')) throw new Error(`Unexpected input value for "${label}"`);
 };
 
 const email = `e2e${Date.now()}@example.com`; const PW = 'Correct-Horse-9-Battery';
 try {
-  console.log(`HomeIntel E2E against ${BASE}`);
-  await page.goto(`${BASE}/register`, { waitUntil: 'networkidle2' });
+  console.log(`HomeIntel E2E against ${new URL(BASE).origin}`);
+  await page.goto(`${BASE}/register`, { waitUntil: 'networkidle0' });
+  if (authCalls.length !== 1 || authCalls[0][0] !== '/api/auth/session' || authCalls[0][1] !== 200) fail('unexpected guest authentication traffic');
+  ok('one anonymous session check, no failed requests or refresh');
   await fill('Name', 'E2E Tester'); await fill('Email', email); await fill('Password', PW);
   await clickButton(/^create account$/); await page.waitForFunction(() => location.pathname === '/account', { timeout: 15000 });
   ok('registered through the form and landed on Account');
@@ -58,6 +68,17 @@ try {
   await fill('6-digit code', totp.generate()); await clickButton(/confirm and turn on/); await waitText(/save these recovery codes/);
   ok('enabled two-factor sign-in with a real TOTP code; recovery codes shown once');
   await clickButton(/i have saved them/);
+
+  const context = page.browserContext();
+  const access = (await context.cookies()).find((c) => c.name === 'hi_at');
+  if (!access?.httpOnly) fail('missing HttpOnly access cookie');
+  await context.deleteCookie(access);
+  authCalls.length = 0;
+  await page.reload({ waitUntil: 'networkidle0' });
+  await waitText(/sign out/);
+  const rotations = authCalls.filter(([path]) => path === '/api/auth/refresh');
+  if (rotations.length !== 1 || rotations[0][1] !== 200) fail('expected one successful rotation');
+  ok('missing access cookie recovered with one refresh and account stayed protected');
 
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle2' });
   await page.type('[data-search-input="true"]', 'kothr'); await page.waitForSelector('[role="option"]', { timeout: 10000 });
@@ -73,6 +94,8 @@ try {
   ok('saved the neighborhood');
   await clickButton(/add to compare/);
   await page.goto(`${BASE}/explore`, { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.leaflet-container .hi-pin', { timeout: 10000 });
+  ok('Leaflet rendered score markers on Explore');
   const other = await page.$$eval('button[aria-label^="Add "][aria-label$=" to compare"]', (bs) => bs[0]?.getAttribute('aria-label'));
   await page.click(`button[aria-label="${other}"]`);
   await page.click('aside[aria-label="Compare tray"] a');
@@ -110,11 +133,89 @@ try {
   await page.waitForFunction(() => location.pathname === '/saved', { timeout: 15000 }); await waitText(new RegExp(slug.split('-')[0]));
   ok('signed in again with password + TOTP and was returned to Saved, with the saved item present');
 
-  if (consoleErrors.length) fail(`console errors: ${consoleErrors.join(' | ')}`);
+  await page.goto(`${BASE}/ai`, { waitUntil: 'networkidle2' });
+  await page.type('input[placeholder="Choose a locality for research"]', 'kothr');
+  await page.waitForSelector('[role="option"]');
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  await waitText(/add a document/i);
+  await page.click('section[aria-labelledby="docs-title"] summary');
+  await fill('Document title', 'Fictional timetable');
+  await fill('Source or publisher', 'Synthetic browser fixture');
+  await fill('License or permission', 'Test use');
+  await page.$eval('input[name="publishedAt"]', (el) => { el.value = '2025-01-01'; });
+  await fill('Document text', 'The pharmacy opens on Sunday in this fictional example.');
+  await clickButton(/^index document$/);
+  await waitText(/Fictional timetable · ready/i);
+  ok('indexed a synthetic private document through BullMQ');
+  await fill('Ask your documents', 'weekend chemist');
+  await clickButton(/^find evidence$/);
+  await clickButton(/D1 · Fictional timetable/);
+  await waitText(/Characters 0.*Revision/);
+  ok('retrieved a synonym match locally and opened its source citation');
+  const checkRecommendations = async (expected) => {
+    const button = await page.waitForFunction(() => [...document.querySelectorAll('main button')].find((el) =>
+      /^recommend nearby$/i.test(el.innerText.trim()) && !el.disabled));
+    await button.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const [res] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/ai/recommendations'), { timeout: 10000 }),
+      button.asElement().click(),
+    ]);
+    if (!res.ok()) fail('recommendation request returned ' + res.status());
+    const result = (await res.json()).data;
+    if (result.radiusM !== expected || result.abstained !== (expected === 10000)) {
+      fail('unexpected recommendation result for radius ' + result.radiusM + ' with ' + result.considered + ' candidates');
+    }
+  };
+  await checkRecommendations(10000);
+  await waitText(/no nearby alternatives with enough evidence/i);
+  await page.select('select[name="radius"]', '15');
+  await checkRecommendations(15000);
+  await waitText(/ranked by your priorities/i);
+  await waitText(/Hinjewadi/i);
+  ok('rendered nearby alternatives from saved priorities');
+
+  await waitText(/strong match/i);
+  if (process.env.PORTFOLIO === '1' && BASE === 'http://127.0.0.1:5001') {
+    await page.$eval('section[aria-labelledby="docs-title"] details', el => { el.open = false; });
+    await page.setViewport({ width: 1280, height: 1300 });
+    await page.$eval('section[aria-labelledby="docs-title"]', el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.evaluate(() => document.fonts.ready);
+    await (await page.$('section[aria-labelledby="docs-title"]')).screenshot({ path: 'docs/research.png' });
+  }
+  await page.setViewport({ width: 375, height: 812 });
+  await page.waitForSelector('aside[aria-labelledby="hist-h"] button');
+  if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) fail('Research overflows on mobile');
+  await page.$eval('aside[aria-labelledby="hist-h"] button', el => el.click());
+  await page.waitForSelector('section[aria-labelledby="answer-h"] button');
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby="answer-h"]').innerText.includes('Extracted locally'));
+  ok('reopened local history on a 375px screen without horizontal overflow');
+  await page.setViewport({ width: 1280, height: 900 });
+  const fixture = await browser.newPage();
+  await fixture.setContent('<p>The fictional reading room opens every Monday morning.</p>');
+  const bytes = await fixture.pdf();
+  await fixture.close();
+  await page.$eval('section[aria-labelledby="docs-title"] details', el => { el.open = true; });
+  await fill('Document title', 'Fictional PDF');
+  await fill('Source or publisher', 'Synthetic browser fixture');
+  await fill('License or permission', 'Test use');
+  await page.$eval('input[name="publishedAt"]', el => { el.value = '2025-01-01'; });
+  await page.$eval('section[aria-labelledby="docs-title"] input[type="checkbox"]', el => el.click());
+  await page.waitForSelector('input[name="file"]');
+  await page.$eval('input[name="file"]', (el, data) => {
+    const view = el.ownerDocument.defaultView;
+    const transfer = new view.DataTransfer();
+    transfer.items.add(new view.File([new Uint8Array(data)], 'fixture.pdf', { type: 'application/pdf' }));
+    el.files = transfer.files;
+  }, Array.from(bytes));
+  await clickButton(/^index document$/);
+  await waitText(/Fictional PDF · ready/i);
+  ok('indexed a synthetic Chrome-generated PDF through the private upload form');
+
+  if (consoleErrors.length) fail(`${consoleErrors.length} console or runtime errors`);
   ok('no console or runtime errors');
   console.log(`\nE2E PASSED (${step} checks)`);
 } catch (e) {
   console.error(`\nE2E FAILED at step ${step + 1}: ${e.message}`);
-  await page.screenshot({ path: 'e2e-failure.png', fullPage: true }).catch(() => {});
+  // A failure may leave recovery codes, a share URL or enrollment QR visible.
   process.exitCode = 1;
 } finally { await browser.close(); }

@@ -31,6 +31,14 @@ describe('rules', () => {
 });
 
 describe('scoreNeighborhood', () => {
+  it('never treats inherited names as rules and keeps all-zero preferences unranked', () => {
+    for (const key of ['constructor', '__proto__', 'toString']) assert.equal(scoreMetric(M(key, 100)), null);
+    const weights = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map((id) => [id, 0]));
+    const result = scoreNeighborhood([M('schools_1500m', 8)], weights);
+    assert.equal(result.overall, null);
+    assert.equal(result.coverage, 0);
+    assert.equal(result.categories.find((c) => c.id === 'education').score, 100);
+  });
   const metrics = [M('schools_1500m', 8), M('nearest_school_m', 500, { unit: 'm' }), M('pm25', 30, { unit: 'µg/m³', granularity: 'station', sourceKey: 'openaq-v3', observedAt: new Date() }), M('bus_stops_800m', 6)];
   it('is deterministic', () => assert.deepEqual(scoreNeighborhood(metrics, DEFAULT_WEIGHTS, new Date('2026-01-01')), scoreNeighborhood(metrics, DEFAULT_WEIGHTS, new Date('2026-01-01'))));
   it('never invents missing categories', () => {

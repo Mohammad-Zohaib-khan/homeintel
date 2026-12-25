@@ -42,7 +42,7 @@ export async function loadCrimeTable(m) {
   }
   const rows = first.records.map((r) => ({ area: String(r[m.areaField] ?? '').trim(), areaKey: normName(String(r[m.areaField] ?? '')), stateKey: m.stateField ? normName(String(r[m.stateField] ?? '')) : null, value: num(r[m.valueField]) }))
     .filter((r) => r.areaKey && r.value != null && !/^total|^all india/.test(r.areaKey));
-  return { rows, fetchedAt: first.fetchedAt };
+  return { rows, fetchedAt: first.fetchedAt, cached: first.cached };
 }
 
 /** Finds the row for a neighborhood at the mapping's granularity and its rank among all areas in the same table. */

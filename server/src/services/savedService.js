@@ -89,7 +89,7 @@ export function parseShortlistCsv(buf) {
   if (buf.includes(0)) throw new AppError(415, 'UNSUPPORTED_FILE', 'That file is not plain text. Upload a .csv file.');
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { throw new AppError(415, 'UNSUPPORTED_FILE', 'The file must be UTF-8 encoded text.'); }
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length > 101) throw AppError.badRequest('Import up to 100 rows at a time.');
   const rows = [];
   for (const [i, line] of lines.entries()) {

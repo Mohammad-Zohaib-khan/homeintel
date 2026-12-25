@@ -15,7 +15,7 @@ const fmtKm = (m) => (m >= 1000 ? `${r1(m / 1000)} km` : `${Math.round(m)} m`);
 const PM25_BREAKS = [[0, 30, 0, 50], [30, 60, 50, 100], [60, 90, 100, 200], [90, 120, 200, 300], [120, 250, 300, 400], [250, 500, 400, 500]];
 export function pm25ToAqi(c) {
   const v = Math.max(0, c);
-  const b = PM25_BREAKS.find(([lo, hi]) => v <= hi) ?? PM25_BREAKS.at(-1);
+  const b = PM25_BREAKS.find(([, hi]) => v <= hi) ?? PM25_BREAKS.at(-1);
   const [lo, hi, ilo, ihi] = b;
   return Math.round(Math.min(500, ilo + ((Math.min(v, hi) - lo) * (ihi - ilo)) / (hi - lo)));
 }
@@ -79,7 +79,7 @@ export const METRIC_RULES = {
   banking_1000m: { category: 'essentials', weight: 0.4, rule: count(5, 'banks/ATMs within 1 km') },
   construction_2000m: { category: 'development', weight: 1, rule: count(5, 'mapped construction sites within 2 km') },
 };
-const ruleFor = (key) => METRIC_RULES[key] ?? (key.startsWith('crime_') ? METRIC_RULES.crime : null);
+const ruleFor = (key) => Object.hasOwn(METRIC_RULES, key) ? METRIC_RULES[key] : (key.startsWith('crime_') ? METRIC_RULES.crime : null);
 const CATEGORY_WEIGHT_TOTAL = Object.fromEntries(CATEGORY_IDS.map((c) => [c, Object.values(METRIC_RULES).filter((r) => r.category === c).reduce((a, r) => a + r.weight, 0)]));
 
 export const CATEGORY_NOTES = {

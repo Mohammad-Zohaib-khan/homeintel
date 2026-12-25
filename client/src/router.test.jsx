@@ -12,9 +12,29 @@ vi.mock('./lib/api.js', () => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe('routing', () => {
+  it('shows a revoked public report without prompting for credentials or exposing the link token', async () => {
+    const token = 'a'.repeat(32);
+    mockServer({ ['GET /reports/shared/' + token]: () => fail(404, 'NOT_FOUND', 'Missing') });
+    renderApp('/r/' + token);
+    expect(await screen.findByRole('heading', { name: /shared report isn.t available/i }, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to HomeIntel' })).toHaveAttribute('href', '/');
+    expect(document.body.textContent).not.toContain(token);
+  });
+
+  it('offers a retry when AI status fails and keeps the signed-in session', async () => {
+    const check = vi.fn().mockImplementationOnce(() => fail(503, 'UNAVAILABLE', 'Offline'))
+      .mockImplementation(() => reply({ available: false }));
+    mockServer({ 'GET /auth/session': () => reply({ user }), 'GET /ai/runs': () => reply([]), 'GET /ai/status': check });
+    const router = renderApp('/ai');
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/research assistant isn.t configured/i)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/ai');
+  });
   it('home route (lazy) renders the hero and search', async () => {
     mockServer(); renderApp('/');
-    expect(await screen.findByRole('heading', { level: 1, name: /know the neighborhood/i })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading page' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /know the neighborhood/i }, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading page' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /search localities/i })).toBeInTheDocument();
   });
   it('unknown nested paths render 404', async () => {
@@ -37,7 +57,7 @@ describe('routing', () => {
   it('404 link returns home', async () => {
     mockServer(); renderApp('/nope');
     await userEvent.click(await screen.findByRole('link', { name: /back to start/i }));
-    expect(await screen.findByRole('heading', { level: 1, name: /know the neighborhood/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /know the neighborhood/i }, { timeout: 4000 })).toBeInTheDocument();
   });
 });
 
@@ -49,7 +69,7 @@ describe('protected routes', () => {
     expect(router.state.location.search).toBe('?next=%2Faccount');
   });
   it('shows the account page when signed in', async () => {
-    mockServer({ 'GET /auth/me': () => reply({ user }), 'GET /auth/mfa/status': () => reply({ enabled: false, recoveryCodesRemaining: 0 }) });
+    mockServer({ 'GET /auth/session': () => reply({ user }), 'GET /auth/mfa/status': () => reply({ enabled: false, recoveryCodesRemaining: 0 }) });
     renderApp('/account');
     expect(await screen.findByRole('heading', { level: 1, name: 'Ada Lovelace' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /set up two-factor/i })).toBeInTheDocument();
@@ -126,14 +146,14 @@ describe('theme', () => {
   it('toggles and persists preference only', async () => {
     localStorage.setItem('hi-consent', JSON.stringify({ v: 1, preferences: true, at: 'x' }));
     mockServer(); renderApp('/');
-    await userEvent.click((await screen.findAllByRole('button', { name: /switch to dark theme/i }))[0]);
+    await userEvent.click((await screen.findAllByRole('button', { name: /switch to dark theme/i }, { timeout: 4000 }))[0]);
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem('hi-theme')).toBe('dark');
   });
   it('does not persist the theme without preferences consent', async () => {
     localStorage.setItem('hi-consent', JSON.stringify({ v: 1, preferences: false, at: 'x' }));
     mockServer(); renderApp('/');
-    await userEvent.click((await screen.findAllByRole('button', { name: /switch to dark theme/i }))[0]);
+    await userEvent.click((await screen.findAllByRole('button', { name: /switch to dark theme/i }, { timeout: 4000 }))[0]);
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(localStorage.getItem('hi-theme')).toBeNull();
   });

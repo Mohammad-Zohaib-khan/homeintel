@@ -106,8 +106,7 @@ describe('hardening (DB)', { skip: !dbUp && 'MongoDB unavailable' }, () => {
 
 describe('log masking (pure)', () => {
   it('masks capability tokens in logged paths', async () => {
-    const src = (await import('node:fs')).readFileSync(new URL('../src/middleware/requestLog.js', import.meta.url), 'utf8');
-    const mask = new Function(`return ${src.match(/const mask = (\(p\) => [^;]+);/)[1]}`)();
+    const { mask } = await import('../src/middleware/requestLog.js');
     assert.equal(mask('/api/reports/shared/abcdefghijklmnopqrstuvwxyz012345'), '/api/reports/shared/[TOKEN]');
     assert.equal(mask('/share/reports/abcdefghijklmnopqrstuvwxyz012345'), '/share/reports/[TOKEN]');
   });

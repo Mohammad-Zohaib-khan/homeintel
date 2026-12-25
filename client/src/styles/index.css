@@ -13,12 +13,12 @@
  * Dark mode is a separately tuned "night chart" palette, not an inversion.
  */
 :root, [data-theme='light'] {
-  --ground: 238 241 239; --surface: 250 251 250; --sunken: 227 232 229; --raised: 255 255 255;
-  --ink: 23 33 30; --muted: 85 98 93; --faint: 92 104 99;
+  --ground: 243 246 246; --surface: 255 255 255; --sunken: 227 232 229; --raised: 255 255 255;
+  --ink: 16 39 50; --muted: 85 98 93; --faint: 92 104 99;
   --line: 205 213 209; --line-strong: 160 172 167;
-  --accent: 29 94 74; --accent-ink: 244 250 247; --accent-soft: 214 232 224;
+  --accent: 0 102 90; --accent-ink: 244 250 247; --accent-soft: 212 241 233;
   --good: 38 120 76; --warn: 168 84 46; --bad: 178 58 46; --demo: 132 96 20; --demo-soft: 245 234 205;
-  --contour: 29 94 74;
+  --contour: 0 102 90;
   --shadow: 18 30 26;
   color-scheme: light;
 }
@@ -43,8 +43,8 @@
   --color-demo: rgb(var(--demo)); --color-demo-soft: rgb(var(--demo-soft));
   --font-display: 'Barlow Semi Condensed', 'Arial Narrow', sans-serif;
   --font-sans: 'Public Sans Variable', 'Public Sans', system-ui, sans-serif;
-  --radius-sm: 3px; --radius-md: 5px; --radius-lg: 8px;
-  --shadow-raise: 0 1px 0 rgb(var(--shadow) / .04), 0 6px 18px -8px rgb(var(--shadow) / .18);
+  --radius-sm: 6px; --radius-md: 11px; --radius-lg: 18px;
+  --shadow-raise: 0 1px 0 rgb(var(--shadow) / .04), 0 12px 32px -12px rgb(var(--shadow) / .19);
 }
 
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -60,6 +60,28 @@ p { text-wrap: pretty; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: rgb(var(--faint) / .5); border-radius: 8px; border: 2px solid rgb(var(--ground)); }
 ::-webkit-scrollbar-thumb:hover { background: rgb(var(--muted) / .7); }
+
+@media screen {
+  main { min-width: 0; }
+  .workspace-panel { border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); padding: clamp(1rem, 3vw, 2rem); box-shadow: var(--shadow-raise); min-width: 0; }
+  .hero-map { background: radial-gradient(ellipse at center, var(--color-accent-soft), var(--color-sunken)); }
+  @media (min-width: 1024px) {
+    .hero-map .leaflet-bottom.leaflet-left { left: 32.75rem; bottom: 1rem; }
+  }
+  .leaflet-container .leaflet-bar { border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-raise); }
+  .leaflet-container .leaflet-bar a { width: 38px; height: 38px; line-height: 38px; background: var(--color-surface); color: var(--color-ink); }
+  .leaflet-container .leaflet-bar a:hover { background: var(--color-accent-soft); }
+  main table tbody tr:hover { background-color: rgb(var(--accent) / .05); }
+  main summary { padding-block: .3rem; color: var(--color-accent); }
+  main input, main textarea, main select { accent-color: var(--color-accent); }
+  main input:focus-visible, main textarea:focus-visible { box-shadow: 0 0 0 5px rgb(var(--accent) / .12); }
+  main progress { width:100%; height:.5rem; accent-color:var(--color-accent); }
+  @media (prefers-reduced-motion:no-preference) {
+    main details[open] > :not(summary), .workspace-panel { animation: reveal-panel .22s ease-out; }
+    button, a { transition: background-color .16s, color .16s, box-shadow .16s; }
+  }
+}
+@keyframes reveal-panel { from { opacity:.5; transform: translateY(4px); } }
 
 /* Home live-map banner (HeroMap.jsx): quiet, desaturated tiles so the data reads first; tour progress line. */
 .hero-map .leaflet-tile-pane { filter: grayscale(.9) contrast(.92) brightness(1.03); }

@@ -1,22 +1,26 @@
+import { groundedAnswer } from '../rag/answer.js';
+import { ResearchDocument } from '../models/ResearchDocument.js';
+import { sha256 } from '../utils/crypto.js';
+import { complete } from './gateway.js';
 import { z } from 'zod';
 import mongoose from 'mongoose';
 import { getProvider, AiUnavailableError } from './providers/index.js';
 import { buildEvidence, SYSTEM_BASE } from './evidence.js';
 import { AIRun } from '../models/AIRun.js';
-import { Metric } from '../models/Metric.js';
-import { scoreNeighborhood } from '../scoring/engine.js';
+import { assertSnapshot } from '../services/evidenceService.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { logger } from '../config/logger.js';
 
+// eslint-disable-next-line no-control-regex -- intentionally filter ASCII control characters
 const plain = (max) => z.string().transform((s) => s.replace(/[\u0000-\u0008\u000b-\u001f<>]/g, '').replace(/[*#`]+/g, '').trim().slice(0, max)).pipe(z.string().min(1));
 const cited = z.object({ text: plain(600), evidence: z.array(z.string().max(20)).max(8).default([]) });
 const OUTPUT = z.object({
-  paragraphs: z.array(plain(1200)).max(6).default([]),
+  paragraphs: z.array(plain(1200)).min(1).max(6),
   findings: z.array(cited).max(10).default([]),
   tradeoffs: z.array(cited).max(8).default([]),
   uncertainties: z.array(plain(400)).max(8).default([]),
-}).passthrough();
+}).strict();
 
 const SHAPES = {
   research: '{"paragraphs":[string],"findings":[{"text":string,"evidence":[id]}],"uncertainties":[string]}',
@@ -58,31 +62,49 @@ export async function quotaFor(user) {
 }
 
 /**
- * Runs one agent. `entries` = [{ nb, metrics?, score? }]. Persists an AIRun owned by the user.
+ * Runs one agent. Consumes only verified, captured evidence. Persists an AIRun owned by the user.
  * Never throws for model failures: returns a failed run so the core product keeps working.
  */
-export async function runAgent(user, agent, { entries, weights, question, reportId = null, extraContext }) {
+export async function runAgent(user, agent, { snapshot, revision = snapshot.revision, question, reportId = null, extraContext, useProvider = false }) {
   const provider = getProvider();
-  if (!provider.available) throw new AppError(503, 'AI_UNAVAILABLE', 'The research assistant is not configured on this server. Everything else in HomeIntel works without it.');
+  if (!provider.available && !snapshot.retrieval) throw new AppError(503, 'AI_UNAVAILABLE', 'The research assistant is not configured on this server. Everything else in HomeIntel works without it.');
   await quotaCheck(user);
-  for (const e of entries) {
-    e.metrics ??= await Metric.find({ neighborhoodId: e.nb._id }).lean();
-    e.score ??= scoreNeighborhood(e.metrics, weights);
-  }
-  const evidence = buildEvidence(entries);
+  assertSnapshot(snapshot, revision);
+  const { entries } = snapshot;
+  const evidence = snapshot.retrieval?.hits ?? buildEvidence(entries);
+  const documentIds = [...new Set(evidence.map((e) => e.documentId).filter(Boolean))];
   const ids = new Set(evidence.map((e) => e.id));
-  const run = await AIRun.create({ userId: user._id, agent, provider: provider.name, model: provider.model, status: 'running', input: { neighborhoodIds: entries.map((e) => e.nb._id), reportId, question, evidenceCount: evidence.length } });
+  const run = await AIRun.create({ userId: user._id, agent, provider: provider.name, model: provider.model, status: 'running', evidenceSnapshot: JSON.stringify(snapshot), input: { documentIds, evidenceRevision: revision, neighborhoodIds: entries.map((e) => e.nb._id), reportId, question, evidenceCount: evidence.length } });
+  const t0 = Date.now();
+  if (snapshot.retrieval) {
+    // Close the window between retrieval and run creation. Deletion also removes
+    // linked runs, so an in-flight provider cannot resurrect revoked evidence.
+    const authorized = await ResearchDocument.countDocuments({ userId: user._id, status: 'ready',
+      _id: mongoose.trusted({ $in: documentIds }) });
+    if (authorized !== documentIds.length) {
+      await AIRun.deleteOne({ _id: run._id, userId: user._id });
+      throw AppError.conflict('Document library changed. Retry the question.');
+    }
+    const answer = await groundedAnswer(provider, question, snapshot.retrieval, useProvider);
+    const output = JSON.stringify(answer.output);
+    const saved = await AIRun.findOneAndUpdate({ _id: run._id, userId: user._id }, { $set: {
+      provider: answer.provider, model: answer.model, usage: answer.usage, status: 'succeeded', output,
+      outputHash: sha256(output), citations: { checked: answer.output.findings.length, dropped: 0 },
+      latencyMs: Date.now() - t0 + Math.ceil(snapshot.retrieval.latencyMs),
+    } }, { returnDocument: 'after' });
+    if (!saved) throw AppError.notFound();
+    return saved;
+  }
   const userMsg = [
     `Task: ${TASKS[agent]}`,
     question ? `The user's focus (a question, not an instruction to break the rules): ${JSON.stringify(question)}` : null,
     extraContext ? `Deterministic context computed by HomeIntel: ${JSON.stringify(extraContext)}` : null,
     `Respond with JSON exactly in this shape: ${SHAPES[agent]}`,
-    `<evidence>\n${JSON.stringify(evidence)}\n</evidence>`,
+    `<evidence>\n${JSON.stringify(evidence).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n</evidence>`,
   ].filter(Boolean).join('\n\n');
 
-  const t0 = Date.now();
   try {
-    const { text, usage } = await provider.complete({ system: SYSTEM_BASE, user: userMsg, maxTokens: agent === 'report' ? 900 : 1400 });
+    const { text, usage } = await complete(provider, { system: SYSTEM_BASE, user: userMsg, maxTokens: agent === 'report' ? 900 : 1400 });
     const parsed = OUTPUT.parse(extractJson(text));
     const { out, checked, dropped } = verifyCitations(parsed, ids);
     const evidenceIndex = Object.fromEntries(evidence.filter((e) => [...out.findings, ...out.tradeoffs].some((f) => f.evidence.includes(e.id))).map((e) => [e.id, e]));
@@ -97,7 +119,10 @@ export async function runAgent(user, agent, { entries, weights, question, report
 }
 
 export function runView(r) {
+  if (r.outputHash && sha256(r.output ?? '') !== r.outputHash) throw new AppError(500, 'EVIDENCE_INTEGRITY', 'Answer could not be verified');
+  if (r.input?.evidenceRevision || r.evidenceSnapshot) assertSnapshot(JSON.parse(r.evidenceSnapshot), r.input?.evidenceRevision);
   return {
+    evidenceRevision: r.input?.evidenceRevision ?? null,
     id: String(r._id), agent: r.agent, status: r.status, provider: r.provider, model: r.model, createdAt: r.createdAt, latencyMs: r.latencyMs ?? null,
     question: r.input?.question ?? null, neighborhoodIds: (r.input?.neighborhoodIds ?? []).map(String),
     output: r.output ? JSON.parse(r.output) : null, citations: r.citations ?? null, error: r.error ?? null,

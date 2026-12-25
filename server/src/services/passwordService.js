@@ -8,7 +8,10 @@ export async function verifyPassword(stored, pw) { try { return await verify(sto
 
 // Burn comparable CPU when the account doesn't exist, so response time doesn't reveal existence.
 let dummy;
-export async function dummyVerify(pw) { dummy ??= await hashPassword('homeintel-dummy-password'); await verifyPassword(dummy, pw); }
+export async function dummyVerify(pw) {
+  dummy ??= hashPassword('homeintel-dummy-password').catch((err) => { dummy = undefined; throw err; });
+  await verifyPassword(await dummy, pw);
+}
 
 const COMMON = new Set(['password1234', '123456789012', 'qwertyuiop12', 'iloveyou1234', 'welcome12345', 'administrator', 'letmein12345', 'passwordpassword']);
 export const passwordSchema = z.string().min(12, 'Use at least 12 characters').max(128, 'Use at most 128 characters')

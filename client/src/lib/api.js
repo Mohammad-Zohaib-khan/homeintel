@@ -6,18 +6,23 @@ export const api = axios.create({ baseURL, withCredentials: true, timeout: 15000
 const bare = axios.create({ baseURL, withCredentials: true, timeout: 15000 }); // no interceptors (csrf + refresh calls)
 
 // CSRF token lives in memory only; fetched lazily and echoed in X-CSRF-Token on state-changing requests.
-let csrfToken = null;
-const getCsrf = async () => (csrfToken ??= (await bare.get('/auth/csrf')).data.data.csrfToken);
+let csrfRequest;
+function getCsrf() {
+  csrfRequest ??= bare.get('/auth/csrf').then((r) => r.data.data.csrfToken)
+    .catch((err) => { csrfRequest = undefined; throw err; });
+  return csrfRequest;
+}
 const UNSAFE = /^(post|put|patch|delete)$/i;
 
 api.interceptors.request.use(async (config) => {
-  if (UNSAFE.test(config.method || '')) config.headers['X-CSRF-Token'] = await getCsrf();
+  if (UNSAFE.test(config.method || '')) config.headers.set('X-CSRF-Token', await getCsrf());
   return config;
 });
 
 // Single-flight refresh: concurrent 401s share one refresh call.
 let refreshing = null;
-const refreshSession = () => (refreshing ??= bare.post('/auth/refresh', {}, { headers: { 'X-CSRF-Token': csrfToken } })
+const refreshSession = () => (refreshing ??= getCsrf()
+  .then((token) => bare.post('/auth/refresh', {}, { headers: { 'X-CSRF-Token': token } }))
   .finally(() => { refreshing = null; }));
 const NO_REFRESH = /\/auth\/(login|register|refresh|mfa\/login|csrf)$/;
 
@@ -36,12 +41,12 @@ api.interceptors.response.use((r) => r, async (err) => {
   const cfg = err.config;
   const code = err.response?.data?.error?.code;
   if (cfg && code === 'CSRF_INVALID' && !cfg._csrfRetried) {
-    cfg._csrfRetried = true; csrfToken = null; cfg.headers['X-CSRF-Token'] = await getCsrf();
+    cfg._csrfRetried = true; csrfRequest = undefined;
     return api(cfg);
   }
-  if (cfg && err.response?.status === 401 && !cfg._refreshed && !NO_REFRESH.test(cfg.url || '') && code !== 'MFA_INVALID') {
+  if (cfg && err.response?.status === 401 && !cfg._refreshed && !NO_REFRESH.test(cfg.url || '') && ['TOKEN_EXPIRED', 'UNAUTHORIZED'].includes(code)) {
     cfg._refreshed = true;
-    try { await getCsrf(); await refreshSession(); return api(cfg); }
+    try { await refreshSession(); return api(cfg); }
     catch { authEvents.dispatchEvent(new Event('expired')); }
   }
   return Promise.reject(normalise(err));

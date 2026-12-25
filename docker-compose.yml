@@ -1,18 +1,44 @@
 # Full local stack: MongoDB + HomeIntel (single origin) on http://localhost:5000
-# Requires a .env with JWT_ACCESS_SECRET and MFA_ENCRYPTION_KEY (see .env.example).
+# Local HTTP only. Production deployments keep the image's secure defaults.
 services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:6380:6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
   mongo:
     image: mongo:7
+    ports: ["127.0.0.1:27018:27017"]
     volumes: ["mongo-data:/data/db"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
   app:
     build: .
     env_file: .env
     environment:
+      NODE_ENV: development
+      API_HOST: 0.0.0.0
+      PORT: "5000"
+      SERVE_CLIENT: "1"
       MONGODB_URI: mongodb://mongo:27017/homeintel
+      REDIS_URL: redis://redis:6379
       CLIENT_ORIGINS: http://localhost:5000
       PUBLIC_APP_URL: http://localhost:5000
       COOKIE_SAMESITE: lax
-    ports: ["5000:5000"]
-    depends_on: [mongo]
+    ports: ["127.0.0.1:5000:5000"]
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
 volumes:
+  redis-data:
   mongo-data:

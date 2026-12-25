@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import * as admin from '../services/adminService.js';
+import { operations } from '../services/operations.js';
 import { ok } from '../utils/respond.js';
 
 const h = (fn) => (req, res, next) => fn(req, res).catch(next);
@@ -14,6 +15,7 @@ const r = Router();
 // Every admin route: authenticated, admin role, two-factor enabled and an MFA-verified session. No caching.
 r.use(requireAuth, requireAdmin, (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
+r.get('/metrics', (_req, res) => ok(res, operations));
 r.get('/overview', h(async (_req, res) => ok(res, await admin.overview())));
 r.get('/localities', validate({ query: z.object({ q: z.string().trim().max(80).optional(), data: z.enum(['live', 'demo', 'empty']).optional(), attention: z.enum(['1']).optional(), ...pg }).strict() }),
   h(async (req, res) => send(res, await admin.listLocalities(req.valid.query))));

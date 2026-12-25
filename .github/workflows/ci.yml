@@ -2,26 +2,55 @@ name: CI
 on:
   push: { branches: [main] }
   pull_request:
-  workflow_call:   # reused by azure-deploy.yml so a deploy only happens after tests, build and audit pass
+  workflow_call:
 permissions: { contents: read }
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27019
+      REQUIRE_DB: "1"
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ["127.0.0.1:6381:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s --health-timeout 2s --health-retries 12
       mongo:
         image: mongo:7
-        ports: ["27017:27017"]
+        ports: ["27019:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'"
+          --health-interval 5s --health-timeout 4s --health-retries 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - name: Tests (server + client)
-        run: npm test
-        env: { REQUIRE_DB: "1" }
-      - name: Production build
-        run: npm run build
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit
+      - run: npm run check:syntax
+      - run: npm run lint
+      - name: Server and client tests with coverage floors
+        run: npm run coverage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            server/coverage/lcov.info
+            client/coverage/lcov.info
+            server/coverage/coverage-summary.json
+            client/coverage/coverage-summary.json
+          if-no-files-found: error
+          retention-days: 7
+      - run: npm run build
       - name: No source maps shipped
         run: test -z "$(find client/dist -name '*.map')"
-      - name: Dependency audit
-        run: npm audit --audit-level=high
+      - name: Browser smoke tests with synthetic data
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          test -x "$CHROME_PATH"
+          npm run test:e2e:local
+      - run: npm run audit:prod
+      - run: npm run audit:deps

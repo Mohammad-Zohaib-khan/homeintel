@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef } from 'react';
 import { Link, useParams } from 'react-router';
 import { AlertTriangle, Check, Info, Loader2, Plus, RefreshCw } from 'lucide-react';
 import ContourScore from '../components/data/ContourScore.jsx';
@@ -75,13 +75,26 @@ export default function Neighborhood() {
 
   // Poll while ingestion runs, then refresh every section once.
   const running = n && ACTIVE_INGESTION.includes(n.ingestion?.status);
+  const { reload: reloadProfile } = profile;
   useEffect(() => {
     if (!running) return undefined;
-    const t = setInterval(() => profile.reload(), 4000);
+    const t = setInterval(reloadProfile, 4000);
     return () => clearInterval(t);
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
-  const lastStatus = n?.ingestion?.status;
-  useEffect(() => { if (lastStatus && !ACTIVE_INGESTION.includes(lastStatus)) { metrics.reload(); pois.reload(); history.reload(); sources.reload(); quality.reload(); } }, [lastStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [running, reloadProfile]);
+
+  const pendingId = useRef(null);
+  const { reload: reloadMetrics } = metrics;
+  const { reload: reloadPois } = pois;
+  const { reload: reloadHistory } = history;
+  const { reload: reloadSources } = sources;
+  const { reload: reloadQuality } = quality;
+  useEffect(() => {
+    if (running) { pendingId.current = n.slug; return; }
+    if (n && pendingId.current === n.slug) {
+      pendingId.current = null;
+      reloadMetrics(); reloadPois(); reloadHistory(); reloadSources(); reloadQuality();
+    }
+  }, [running, n, reloadMetrics, reloadPois, reloadHistory, reloadSources, reloadQuality]);
 
   const station = useMemo(() => metrics.data?.find((m) => m.key === 'pm25')?.scope ?? '', [metrics.data]);
 

@@ -4,33 +4,40 @@
 name: Deploy to Azure
 on:
   workflow_dispatch:
-permissions: { contents: read, id-token: write }
+permissions: { contents: read }
 concurrency: { group: azure-deploy, cancel-in-progress: false }
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
   deploy:
     needs: ci
+    permissions: { contents: read, id-token: write }
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
       - uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Build and push the image in Azure Container Registry
-        run: az acr build --registry "${{ vars.ACR_NAME }}" --image "homeintel:${{ github.sha }}" --image homeintel:latest .
+        env:
+          REGISTRY: ${{ vars.ACR_NAME }}
+        run: az acr build --registry "$REGISTRY" --image "homeintel:${{ github.sha }}" --image homeintel:latest .
       - name: Deploy the image to App Service
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
           images: ${{ vars.ACR_NAME }}.azurecr.io/homeintel:${{ github.sha }}
       - name: Smoke test
+        env:
+          APP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
         run: |
           for i in $(seq 1 30); do
-            curl -fsS "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/api/health" && exit 0
+            curl -fsS "https://$APP_NAME.azurewebsites.net/api/health" && exit 0
             sleep 10
           done
           echo "Health check did not pass within 5 minutes" >&2; exit 1

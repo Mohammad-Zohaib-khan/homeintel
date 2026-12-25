@@ -3,19 +3,19 @@
  * included; each item gets a short id the model must cite. Free-text fields from third parties (e.g. OSM names)
  * are length-capped and passed inside a JSON data block, never as instructions.
  */
+// eslint-disable-next-line no-control-regex -- intentionally filter ASCII control characters
 const clip = (s, n = 160) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(0, n);
 
 export function buildEvidence(entries) {
   // entries: [{ nb, metrics, score }]. Ids: S-<category> (or S<n>-<category> when several neighborhoods), E<n> for metrics.
   const items = [];
-  let n = 0;
   entries.forEach(({ nb, metrics, score }, i) => {
     const prefix = entries.length > 1 ? `S${i + 1}` : 'S';
     for (const c of score.categories) {
       items.push({ id: `${prefix}-${c.id}`, kind: 'category_score', neighborhood: nb.name, category: c.label, score: c.score, band: c.band, weight: c.weight, status: c.status, note: c.score == null ? clip(c.note, 200) : undefined });
     }
     for (const m of metrics) {
-      items.push({ id: `E${++n}`, kind: 'metric', neighborhood: nb.name, label: clip(m.label, 80), value: m.value, unit: m.unit, coverage: m.granularity, scope: clip(m.scope), origin: m.origin === 'seed' ? 'synthetic demo data (not real)' : 'source-backed', source: m.sourceKey, observed: m.observedAt ?? m.collectedAt });
+      items.push({ id: m.evidenceId, key: m.key, collectedAt: m.collectedAt, freshness: m.freshness, synthetic: m.synthetic, kind: 'metric', neighborhood: nb.name, label: clip(m.label, 80), value: m.value, unit: m.unit, coverage: m.granularity, scope: clip(m.scope), origin: m.synthetic ? 'synthetic demo data (not real)' : m.origin, source: m.sourceKey, observed: m.observedAt ?? m.collectedAt });
     }
   });
   return items;

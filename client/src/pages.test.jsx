@@ -130,7 +130,7 @@ describe('App shell', () => {
 });
 
 describe('Signed-in pages', () => {
-  const me = { 'GET /auth/me': () => reply({ user: { id: 'u1', email: 'a@b.co', name: 'Asha', role: 'user', mfaEnabled: false } }), 'GET /ai/status': () => reply({ available: false, provider: null, quota: null }) };
+  const me = { 'GET /ai/runs': () => reply([]), 'GET /auth/session': () => reply({ user: { id: 'u1', email: 'a@b.co', name: 'Asha', role: 'user', mfaEnabled: false } }), 'GET /ai/status': () => reply({ available: false, provider: null, quota: null }) };
   it('Compare renders a matrix with leaders and an AI-unavailable note', async () => {
     const e = (slug, name, edu) => ({ id: slug, neighborhood: fx.summary(name, slug), score: { ...fx.score(70), categories: fx.score(70).categories.map((c) => (c.id === 'education' ? { ...c, score: edu } : c)) } });
     mockServer({ ...me, 'GET /me/preferences': () => reply({ weights: { education: 3, healthcare: 4, safety: 4, environment: 3, utilities: 3, power: 3, connectivity: 2, transport: 3, essentials: 3, development: 1 } }),
@@ -171,6 +171,27 @@ describe('Signed-in pages', () => {
     mockServer(me); renderApp('/ai');
     expect(await screen.findByRole('heading', { name: /isn’t configured/i })).toBeInTheDocument();
   });
+  it('searches private documents without a provider, opens a source and explains nearby scores', async () => {
+    const place = fx.summary('Kothrud', 'kothrud-pune');
+    const doc = { id: 'doc', title: 'Example', neighborhoodId: place.id, status: 'ready', synthetic: true };
+    const cite = { ...doc, kind: 'document', source: 'Fixture', license: 'Demo', publishedAt: '2025-01-01', start: 0, end: 28, revision: 'abcdef123456' };
+    const result = { provider: 'local', output: { paragraphs: [], findings: [{ text: 'Sunday opening hours', evidence: ['D1'] }],
+      evidenceIndex: { D1: cite }, retrieval: { mode: 'hybrid', latencyMs: 2 } } };
+    mockServer({ ...me, 'GET /neighborhoods/search': list([place]), 'GET /ai/documents': () => reply([doc]),
+      'POST /ai/analyze': () => reply(result),
+      'POST /ai/recommendations': () => reply({ evidenceRevision: cite.revision, items: [{ slug: 'test', name: 'Other', coverage: 1, distanceM: 1250,
+        overall: 75, synthetic: true, reasons: [{ category: 'Education', weight: 3, contribution: 75, status: 'ok' }] }] }) });
+    renderApp('/ai');
+    await userEvent.type(await screen.findByPlaceholderText('Choose a locality for research'), 'kothr');
+    await userEvent.click(await screen.findByRole('option', { name: /kothrud/i }));
+    await userEvent.type(await screen.findByLabelText('Ask your documents'), 'weekend');
+    await userEvent.click(screen.getByRole('button', { name: 'Find evidence' }));
+    await userEvent.click(await screen.findByRole('button', { name: /D1 · Example/ }));
+    expect(screen.getByRole('note')).toHaveTextContent(/Revision abcdef123456/);
+    await userEvent.click(screen.getByRole('button', { name: 'Recommend nearby' }));
+    expect(await screen.findByRole('link', { name: 'Other' })).toHaveAttribute('href', '/neighborhood/test');
+  });
+
   it('protected pages redirect anonymous users', async () => {
     mockServer(); const router = renderApp('/reports');
     await screen.findByRole('form', { name: /sign in/i });
@@ -189,11 +210,11 @@ describe('Compare from the tray', () => {
 });
 
 describe('Admin console (UI)', () => {
-  const adminMe = { 'GET /auth/me': () => reply({ user: { id: 'a1', email: 'ops@ex.com', name: 'Ops', role: 'admin', mfaEnabled: true } }), 'GET /ai/status': () => reply({ available: false }) };
+  const adminMe = { 'GET /auth/session': () => reply({ user: { id: 'a1', email: 'ops@ex.com', name: 'Ops', role: 'admin', mfaEnabled: true } }), 'GET /ai/status': () => reply({ available: false }) };
   const overview = { localities: { total: 3, live: 1, demo: 1, empty: 1, failing: 1, withStale: 0 }, ingestion: { runs24h: 4, failed24h: 1, queue: { queued: 0, active: 0 }, recentFailures: [{ id: 'r1', locality: 'Kothrud', provider: 'air', error: 'api.openaq.org responded 503', at: new Date().toISOString() }] },
     users: { total: 5, admins: 1, withMfa: 2, locked: 0 }, security: { failures24h: 3, sessionTheftAlerts7d: 0 }, ai: { runs24h: 0 }, generatedAt: new Date().toISOString() };
   it('is hidden from ordinary users (nav and page)', async () => {
-    mockServer({ 'GET /auth/me': () => reply({ user: { id: 'u', email: 'u@ex.com', name: 'U', role: 'user', mfaEnabled: false } }) });
+    mockServer({ 'GET /auth/session': () => reply({ user: { id: 'u', email: 'u@ex.com', name: 'U', role: 'user', mfaEnabled: false } }) });
     renderApp('/admin');
     expect(await screen.findByRole('heading', { name: /for administrators/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^admin$/i })).not.toBeInTheDocument();

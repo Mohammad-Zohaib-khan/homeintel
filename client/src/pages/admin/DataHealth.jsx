@@ -16,7 +16,8 @@ function Localities() {
   const list = useResource((s) => adminApi.localities({ q: dq || undefined, data: data || undefined, attention: attention ? '1' : undefined, page, limit: 25 }, s), [dq, data, attention, page]);
   const rows = list.data?.data ?? [];
   const busy = rows.some((r) => ['running', 'queued'].includes(r.ingestion.status));
-  useEffect(() => { if (!busy) return undefined; const t = setInterval(list.reload, 3000); return () => clearInterval(t); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { reload } = list;
+  useEffect(() => { if (!busy) return undefined; const t = setInterval(reload, 3000); return () => clearInterval(t); }, [busy, reload]);
 
   async function refresh(r) {
     try { const x = await adminApi.refreshLocality(r.id); toast.info(x.queued ? `Refreshing ${r.name}` : `${r.name} is already refreshing`); list.reload(); } catch (e) { toast.error(e.message); }

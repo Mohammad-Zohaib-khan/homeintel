@@ -47,7 +47,7 @@ export async function rotateRefresh(token, userAgent) {
   const hash = sha256(token);
   const now = new Date();
   // Atomic claim: only one concurrent caller can revoke a live token.
-  const claimed = await RefreshSession.findOneAndUpdate({ tokenHash: hash, revokedAt: null, expiresAt: mongoose.trusted({ $gt: now }) }, { $set: { revokedAt: now } }, { new: true });
+  const claimed = await RefreshSession.findOneAndUpdate({ tokenHash: hash, revokedAt: null, expiresAt: mongoose.trusted({ $gt: now }) }, { $set: { revokedAt: now } }, { returnDocument: 'after' });
   if (claimed) {
     const amr = claimed.amr === 'mfa' ? 'mfa' : 'pwd';
     const next = await issueRefresh(claimed.userId, { familyId: claimed.familyId, userAgent, amr });

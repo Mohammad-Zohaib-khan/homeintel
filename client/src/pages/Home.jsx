@@ -46,7 +46,7 @@ function Cities() {
   return (
     <p className="mt-5 flex flex-wrap items-center gap-x-1 gap-y-2 text-sm text-muted">
       <span className="mr-1">Browse by city:</span>
-      {data.cities.map((c) => <Link key={c.city} to={`/explore?city=${encodeURIComponent(c.city)}`} className="rounded-sm border border-line bg-surface px-2 py-0.5 text-ink hover:border-accent hover:text-accent">{c.city}</Link>)}
+      {data.cities.map((c) => <Link key={c.city} to={`/explore?city=${encodeURIComponent(c.city)}`} className="rounded-full border border-line bg-surface px-3 py-1 text-ink hover:border-accent hover:text-accent">{c.city}</Link>)}
     </p>
   );
 }
@@ -59,7 +59,7 @@ const STEPS = [
 ];
 
 const FAQ = [
-  ['Where does the data come from?', <>Amenities are from OpenStreetMap via the Overpass API. Air quality comes from CPCB monitoring stations (via data.gov.in) and OpenAQ. Crime figures come from NCRB tables on data.gov.in. Each value in a profile links to its source, with the date it was collected. See <Link className="text-accent underline" to="/about#sources">data sources</Link>.</>],
+  ['Where does the data come from?', <span key="answer">Amenities are from OpenStreetMap via the Overpass API. Air quality comes from CPCB monitoring stations (via data.gov.in) and OpenAQ. Crime figures come from NCRB tables on data.gov.in. Each value in a profile links to its source, with the date it was collected. See <Link className="text-accent underline" to="/about#sources">data sources</Link>.</span>],
   ['Does AI decide the scores?', 'No. Scores are computed by fixed rules that you can read on every profile. The optional research assistant only explains and summarises evidence that HomeIntel already stores. It cannot change a number.'],
   ['Why do some values say “City-wide” or “Nearby station”?', 'Some official data only exists for a whole city or district, and air quality is measured at monitoring stations. HomeIntel labels this every time so a city-wide figure is never mistaken for your street.'],
   ['What does “Demo data” mean?', 'When HomeIntel runs without network access or API keys, it shows synthetic values so the product can be tried. They are labelled everywhere and replaced automatically once real data is collected.'],
@@ -71,16 +71,17 @@ export default function Home() {
   return (
     <>
       <HeroMap>
+        <p className="mb-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-[.16em] text-accent"><span className="h-px w-8 bg-accent" />Neighborhood intelligence</p>
         <h1 id="hero" className="text-[3rem] leading-[0.95] sm:text-[3.8rem]">Know the neighborhood before you sign.</h1>
-        <p className="mt-6 max-w-md text-lg text-muted">HomeIntel brings together amenities, air quality and public safety records for Indian localities. It scores them by published rules and shows where every number came from.</p>
-        <div className="mt-8 max-w-md"><SearchBox size="lg" autoFocus={false} /></div>
+        <p className="mt-6 max-w-md text-lg text-muted">Compare Indian localities by the things you care about. Trace each score to its source, from nearby schools to air quality.</p>
+        <div className="mt-8 max-w-md rounded-lg bg-accent-soft p-2 shadow-raise"><SearchBox size="lg" autoFocus={false} /></div>
         <Cities />
       </HeroMap>
 
       <section aria-labelledby="specimen" className="grid items-center gap-10 pb-16 lg:grid-cols-[1fr_1fr] lg:gap-16">
         <div>
           <h2 id="specimen" className="text-4xl">A profile, live from the data</h2>
-          <p className="mt-3 max-w-md text-muted">This is the highest-scoring locality in HomeIntel right now. Every category bar opens into the measurements behind it, with the source and the date each value was collected.</p>
+          <p className="mt-3 max-w-md text-muted">This is the highest-scoring locality in HomeIntel right now. Open the profile to inspect the measurements, sources and collection dates behind each category.</p>
           <Link to="/explore" className="mt-6 inline-flex rounded-sm border border-ink px-4 py-2 font-medium hover:bg-ink hover:text-surface">Explore all localities</Link>
         </div>
         <Specimen />

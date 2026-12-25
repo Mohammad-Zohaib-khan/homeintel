@@ -109,6 +109,7 @@ describe('ingestion pipeline (DB)', { skip: !dbUp && 'MongoDB unavailable' }, ()
     assert.equal(await Metric.countDocuments({ neighborhoodId: nb._id, origin: 'seed' }), 0, 'demo data must be removed once live data exists');
     assert.equal(await Poi.countDocuments({ origin: 'seed' }), 0);
     const counts1 = [await Metric.countDocuments(), await Poi.countDocuments(), await HistoricalMetric.countDocuments()];
+    const firstAir = await Metric.findOne({ key: 'pm25' });
     const r2 = await ingestNeighborhood(nb._id, { providers: ['overpass', 'air'] });
     assert.equal(r2.status, 'complete');
     assert.deepEqual([await Metric.countDocuments(), await Poi.countDocuments(), await HistoricalMetric.countDocuments()], counts1, 're-running must not duplicate');
@@ -117,6 +118,10 @@ describe('ingestion pipeline (DB)', { skip: !dbUp && 'MongoDB unavailable' }, ()
     assert.equal(m.schools_1500m.value, 2);
     assert.equal(m.hospitals_3000m.value, 1);
     assert.equal(m.pm25.value, 42.4);
+    assert.equal(m.pm25.origin, 'cached');
+    assert.equal(m.aqi_cpcb.origin, 'cached');
+    assert.deepEqual(m.pm25.collectedAt, firstAir.collectedAt);
+    assert.equal(await HistoricalMetric.countDocuments({ origin: 'cached' }), 2);
     assert.equal(m.pm25.details.station, 'Karve Road', 'nearest station chosen, not the first returned');
     assert.equal(m.aqi_cpcb.value, 96);
     assert.match(m.aqi_cpcb.scope, /Karve Road, Pune/);
@@ -125,6 +130,14 @@ describe('ingestion pipeline (DB)', { skip: !dbUp && 'MongoDB unavailable' }, ()
     const pharm = await Poi.findOne({ type: 'pharmacy' }).lean();
     assert.ok(!pharm.name.includes('<'), 'POI names are sanitized');
     assert.equal(await HistoricalMetric.countDocuments({ key: 'pm25' }), 2);
+  });
+
+  it('resumes a delivered job without running completed providers again', async () => {
+    setTransport(routes());
+    const options = { jobId: 'resume-test', trigger: 'admin', providers: ['air'] };
+    await ingestNeighborhood(nb._id, options);
+    await ingestNeighborhood(nb._id, options);
+    assert.equal(await IngestionRun.countDocuments({ provider: 'air', status: 'success' }), 1);
   });
 
   it('caches provider responses and never stores API keys in the cache key or URLs it logs', async () => {

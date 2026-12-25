@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, authEvents, unwrap } from './api.js';
 
 const AuthCtx = createContext(null);
@@ -6,11 +6,17 @@ export const useAuth = () => useContext(AuthCtx);
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ status: 'loading', user: null });
+  const bootstrap = useRef(null);
 
   useEffect(() => {
     let live = true;
-    unwrap(api.get('/auth/me')).then((d) => live && setState({ status: 'authed', user: d.user }))
-      .catch(() => live && setState({ status: 'anon', user: null }));
+    // StrictMode can restart the effect. Share the request and let newer sign-in/out actions win.
+    bootstrap.current ??= unwrap(api.get('/auth/session'));
+    const finish = (user) => {
+      if (live) setState((current) => current.status === 'loading'
+        ? { status: user ? 'authed' : 'anon', user } : current);
+    };
+    bootstrap.current.then(({ user }) => finish(user)).catch(() => finish(null));
     const onExpired = () => setState({ status: 'anon', user: null });
     authEvents.addEventListener('expired', onExpired);
     return () => { live = false; authEvents.removeEventListener('expired', onExpired); };

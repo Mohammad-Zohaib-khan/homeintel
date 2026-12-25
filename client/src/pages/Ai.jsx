@@ -4,6 +4,7 @@ import { Sparkles, X } from 'lucide-react';
 import { MAX_COMPARE } from '@homeintel/shared';
 import PageHeader from '../components/PageHeader.jsx';
 import SearchBox from '../components/SearchBox.jsx';
+import DocumentResearch from '../components/DocumentResearch.jsx';
 import AiResult from '../components/AiResult.jsx';
 import { EmptyState, ErrorState, ListSkeleton } from '../components/States.jsx';
 import { Alert, Button, Field } from '../components/ui.jsx';
@@ -23,7 +24,7 @@ export default function Ai() {
   const [question, setQuestion] = useState('');
   const [run, setRun] = useState(null);
   const [busy, setBusy] = useState(false);
-  const history = useResource((s) => aiApi.runs(s), [], { enabled: ai.available });
+  const history = useResource((s) => aiApi.runs(s), []);
   const max = mode === 'research' ? 1 : MAX_COMPARE;
   const add = (it) => setPicked((p) => (p.some((x) => x.slug === it.slug) ? p : [...p, { slug: it.slug, name: it.name, city: it.city }].slice(-max)));
 
@@ -32,20 +33,23 @@ export default function Ai() {
     try { const r = await aiApi.analyze({ agent: mode, neighborhoodIds: picked.map((p) => p.slug), question: question.trim() || undefined }); setRun(r); history.reload(); resetAiStatusCache(); }
     catch (x) { toast.error(x.message); } finally { setBusy(false); }
   }
-  const open = async (id) => { try { setRun(await aiApi.run(id)); window.scrollTo({ top: 0 }); } catch (e) { toast.error(e.message); } };
+  const open = async (id) => { try { setRun(await aiApi.run(id)); document.getElementById('answer-h')?.parentElement.scrollIntoView({ block: 'center' }); } catch (e) { toast.error(e.message); } };
   const ready = mode === 'research' ? picked.length === 1 : picked.length >= 2;
 
   return (
     <div>
       <PageHeader title="Research assistant">Ask for a written explanation of one neighborhood or a comparison. Answers use only the evidence HomeIntel has stored, cite it, and never change a score.</PageHeader>
-      {!ai.loaded ? <ListSkeleton rows={2} label="Checking the research assistant" />
+      <DocumentResearch provider={ai.provider} onChange={() => { setRun(null); history.reload(); }} />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0">
+      {ai.error ? <ErrorState error={ai.error} onRetry={ai.reload} title="Could not check the research assistant" />
+        : !ai.loaded ? <ListSkeleton rows={2} label="Checking the research assistant" />
         : !ai.available ? (
           <EmptyState icon={Sparkles} title="The research assistant isn’t configured">
-            This server has no AI provider set (<code>AI_PROVIDER</code> and an API key). Search, scores, comparisons, saved items and reports all work without it. <Link to="/explore" className="text-accent underline underline-offset-4">Explore localities</Link>
+            Local search, answer history and recommendations are available. For generated metric narratives, this server has no AI provider set (<code>AI_PROVIDER</code> and an API key). Search, scores, comparisons, saved items and reports all work without it. <Link to="/explore" className="text-accent underline underline-offset-4">Explore localities</Link>
           </EmptyState>
         ) : (
-          <div className="grid gap-12 lg:grid-cols-[1fr_20rem]">
-            <div>
+          <div>
               <form onSubmit={submit} className="space-y-5 rounded-lg border border-line bg-surface p-6">
                 <div role="radiogroup" aria-label="What to analyse" className="flex rounded-md border border-line p-0.5 text-sm sm:w-fit">
                   {[['research', 'One neighborhood'], ['comparison', 'Compare 2–4']].map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={mode === v} onClick={() => { setMode(v); setPicked((p) => p.slice(0, v === 'research' ? 1 : MAX_COMPARE)); }} className={`flex-1 rounded-sm px-4 py-1.5 ${mode === v ? 'bg-ink text-surface' : 'text-muted'}`}>{l}</button>)}
@@ -61,12 +65,14 @@ export default function Ai() {
                   {ai.quota && <span className="text-sm text-muted">{ai.quota.limit - ai.quota.used} of {ai.quota.limit} requests left today</span>}
                 </div>
               </form>
+          </div>
+        )}
               <section aria-live="polite" aria-labelledby="answer-h" className="mt-8">
                 <h2 id="answer-h" className="sr-only">Answer</h2>
                 {run && <div className="border-t-2 border-ink pt-5"><p className="mb-3 text-sm text-muted">{run.agent === 'comparison' ? 'Comparison' : 'Research'}{run.question ? `: “${run.question}”` : ''}, {fmtDate(run.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p><AiResult run={run} /></div>}
               </section>
             </div>
-            <aside aria-labelledby="hist-h">
+            <aside className="workspace-panel" aria-labelledby="hist-h">
               <h2 id="hist-h" className="text-xl">Recent answers</h2>
               {history.error ? <ErrorState error={history.error} onRetry={history.reload} />
                 : !history.data ? <ListSkeleton rows={3} label="Loading history" />
@@ -79,7 +85,6 @@ export default function Ai() {
                   </button></li>))}</ul>}
             </aside>
           </div>
-        )}
       {ai.available && <div className="mt-10"><Alert tone="info"><span className="text-sm">Answers are generated by a language model from stored evidence. They can be wrong. Each point links to the value it uses so you can check it.</span></Alert></div>}
     </div>
   );

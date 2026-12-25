@@ -16,4 +16,9 @@ PROJECT_PROGRESS.md
 ARCHITECTURE.md
 DATA_SOURCES.md
 SECURITY.md
-docs/
+.phase03/
+docs/*
+!docs/phase03-*.md
+!docs/phase04-*.md
+!docs/phase05-*.md
+!docs/research.png

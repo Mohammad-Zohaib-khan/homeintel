@@ -71,7 +71,7 @@ function SavedNeighborhoods() {
     catch (e) { toast.error(e.message); }
   }
   return (
-    <section aria-labelledby="sn-h">
+    <section aria-labelledby="sn-h" className="workspace-panel">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <h2 id="sn-h" className="text-3xl">Neighborhoods {meta && <span className="num text-muted">{meta.total}</span>}</h2>
         <div className="flex flex-wrap gap-2">
@@ -128,7 +128,7 @@ function SavedComparisons() {
   const list = useResource((s) => comparisons.list(s), []);
   async function remove(c) { try { await comparisons.remove(c.id); list.setData((d) => d.filter((x) => x.id !== c.id)); toast.info('Comparison removed'); } catch (e) { toast.error(e.message); } }
   return (
-    <section aria-labelledby="sc-h" className="mt-14">
+    <section aria-labelledby="sc-h" className="workspace-panel">
       <h2 id="sc-h" className="mb-4 text-3xl">Comparisons {list.data && <span className="num text-muted">{list.data.length}</span>}</h2>
       {list.error ? <ErrorState error={list.error} onRetry={list.reload} />
         : !list.data ? <ListSkeleton rows={2} label="Loading saved comparisons" />
@@ -152,8 +152,8 @@ export default function Saved() {
   return (
     <div>
       <PageHeader title="Saved">Neighborhoods you are considering, with your own notes, and comparisons you want to revisit. Scores stay current as data refreshes.</PageHeader>
-      <SavedNeighborhoods />
-      <SavedComparisons />
+      <nav aria-label="Shortlist actions" className="mb-6 flex flex-wrap gap-3 text-sm font-medium text-accent">{[['/explore', 'Explore localities'], ['/compare', 'Compare scores'], ['/ai', 'Research sources']].map(([to, label]) => <Link key={to} to={to} className="rounded-full bg-accent-soft px-4 py-2 hover:underline">{label} ↗</Link>)}</nav>
+      <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]"><SavedNeighborhoods /><SavedComparisons /></div>
     </div>
   );
 }

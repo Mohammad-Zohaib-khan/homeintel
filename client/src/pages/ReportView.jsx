@@ -34,9 +34,9 @@ export default function ReportView() {
 
   return (
     <article aria-labelledby="rep-title">
-      <header className="mb-10 border-b border-line pb-6">
+      <header className="workspace-panel mb-8">
         <p className="text-sm text-muted">{r.kind === 'comparison' ? 'Comparison report' : 'Neighborhood report'}, created {fmtDate(r.createdAt, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
-        <h1 id="rep-title" className="mt-1 text-5xl">{r.title}</h1>
+        <h1 id="rep-title" className="mt-2 break-words text-4xl sm:text-5xl">{r.title}</h1>
         {AI_NOTE[r.ai.status] && <p className="mt-3 text-sm text-muted">{AI_NOTE[r.ai.status]}</p>}
         <div className="no-print mt-5 flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setShareOpen(true)}><Share2 size={16} aria-hidden="true" />{r.share.enabled ? 'Shared by link' : 'Share'}</Button>

@@ -46,7 +46,7 @@ export default function Compare() {
   useDocumentTitle('Compare');
   const [params, setParams] = useSearchParams();
   const ids = useMemo(() => (params.get('ids') ?? '').split(',').filter((x) => /^[a-z0-9-]{1,120}$/.test(x)).slice(0, MAX_COMPARE), [params]);
-  const { user } = useAuth();
+  const { user, status } = useAuth();
   const tray = useCompare();
   const toast = useToast();
   const [weights, setWeights] = useState(null);
@@ -55,10 +55,12 @@ export default function Compare() {
 
   // Start from the user's saved priorities (or defaults); edits here are temporary unless saved.
   useEffect(() => {
-    if (weights) return;
-    if (user) prefs.get().then((p) => setWeights(p.weights)).catch(() => setWeights({ ...DEFAULT_WEIGHTS }));
-    else setWeights({ ...DEFAULT_WEIGHTS });
-  }, [user, weights]);
+    if (status === 'loading' || weights) return;
+    if (!user) { setWeights({ ...DEFAULT_WEIGHTS }); return; }
+    let live = true;
+    prefs.get().then((p) => live && setWeights(p.weights)).catch(() => live && setWeights({ ...DEFAULT_WEIGHTS }));
+    return () => { live = false; };
+  }, [status, user, weights]);
 
   useEffect(() => {
     if (ids.length < 2 || !weights) { setState({ loading: false, data: null, error: null }); return undefined; }
@@ -66,7 +68,7 @@ export default function Compare() {
     setState((s) => ({ ...s, loading: true, error: null }));
     const t = setTimeout(() => nb.compare(ids, weights).then((data) => live && setState({ loading: false, data, error: null })).catch((error) => live && setState({ loading: false, data: null, error })), 150);
     return () => { live = false; clearTimeout(t); };
-  }, [ids.join(','), weights]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ids, weights]);
 
   const setIds = (next) => setParams(next.length ? { ids: next.join(',') } : {});
   const add = (slug) => { if (!ids.includes(slug) && ids.length < MAX_COMPARE) setIds([...ids, slug]); };
@@ -144,7 +146,7 @@ export default function Compare() {
               <p className="mt-2 text-xs text-muted">Green numbers lead their category by 5 points or more.</p>
             </div>
 
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden overflow-x-auto rounded-lg border border-line bg-surface shadow-raise md:block">
               <table className="w-full min-w-[640px] table-fixed border-collapse">
                 <caption className="sr-only">Category scores for each neighborhood. “Leads” marks a lead of 5 points or more.</caption>
                 <colgroup><col className="w-44" />{d.neighborhoods.map((e) => <col key={e.id} />)}</colgroup>
@@ -183,7 +185,7 @@ export default function Compare() {
               </table>
             </div>
 
-            <section aria-labelledby="tradeoffs" className="mt-12 border-t border-line pt-8">
+            <section aria-labelledby="tradeoffs" className="workspace-panel mt-8">
               <h2 id="tradeoffs" className="text-3xl">Trade-offs</h2>
               <div className="mt-5 grid gap-x-8 gap-y-6" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(14rem, 1fr))` }}>
                 {d.comparison.tradeoffs.map((t) => {

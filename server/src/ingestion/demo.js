@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
  * offline/without API keys. It is never presented as a measurement of the real place.
  */
 import { Metric } from '../models/Metric.js';
+import { Neighborhood } from '../models/Neighborhood.js';
 import { Poi } from '../models/Poi.js';
 import { HistoricalMetric } from '../models/HistoricalMetric.js';
 import { Source } from '../models/Source.js';
@@ -51,6 +52,11 @@ export function generateDemo(nb, now = new Date()) {
 }
 
 export async function seedDemoFor(nb) {
+  try { return await writeDemo(nb); }
+  finally { await Neighborhood.updateOne({ _id: nb._id }, { $inc: { dataRevision: 1 } }); }
+}
+
+async function writeDemo(nb) {
   await Source.updateOne({ key: DEMO_SOURCE.key }, { $set: DEMO_SOURCE }, { upsert: true });
   // Never overwrite source-backed data with demo data.
   if (await Metric.exists({ neighborhoodId: nb._id, origin: mongoose.trusted({ $in: ['live', 'cached'] }) })) return { skipped: true };

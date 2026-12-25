@@ -8,6 +8,7 @@ import * as fx from './fixtures.js';
 const dbUp = await connectTestDb();
 const { createApp } = await import('../src/app.js');
 const { setTransport } = await import('../src/utils/safeFetch.js');
+const { ingestionQueueState, startWorker } = await import('../src/ingestion/queue.js');
 const { upsertLocality } = await import('../src/services/localityService.js');
 const { seedDemoFor } = await import('../src/ingestion/demo.js');
 const { createAdmin, promote, demote } = await import('../src/services/adminCliService.js');
@@ -41,6 +42,7 @@ async function enableMfa(c) {
 describe('admin console', { skip: !dbUp && 'MongoDB unavailable' }, () => {
   let admin, adminEmail, adminSecret;
   before(async () => {
+    await startWorker().waitUntilReady();
     await Promise.all([User.init(), RecoveryCode.init(), RefreshSession.init()]);
     nb = await upsertLocality({ name: 'Kothrud', city: 'Pune', state: 'Maharashtra', lat: fx.center.lat, lng: fx.center.lng }, { origin: 'seed' });
     await seedDemoFor(nb);
@@ -57,7 +59,7 @@ describe('admin console', { skip: !dbUp && 'MongoDB unavailable' }, () => {
   describe('access control', () => {
     it('anonymous → 401, ordinary user → 403 on every admin route', async () => {
       const { c } = await newUser();
-      const routes = [['GET', '/api/admin/overview'], ['GET', '/api/admin/localities'], ['GET', '/api/admin/ingestion-runs'], ['GET', '/api/admin/quality'], ['GET', '/api/admin/security-events'], ['GET', '/api/admin/users'],
+      const routes = [['GET', '/api/admin/metrics'], ['GET', '/api/admin/overview'], ['GET', '/api/admin/localities'], ['GET', '/api/admin/ingestion-runs'], ['GET', '/api/admin/quality'], ['GET', '/api/admin/security-events'], ['GET', '/api/admin/users'],
         ['POST', `/api/admin/localities/${nb._id}/refresh`], ['POST', '/api/admin/localities/refresh-stale'], ['POST', `/api/admin/users/${nb._id}/unlock`], ['POST', `/api/admin/users/${nb._id}/sign-out`], ['PATCH', `/api/admin/users/${nb._id}/role`]];
       for (const [m, p] of routes) {
         assert.equal((await new Client(base).req(m, p, m === 'GET' ? undefined : {})).status, 401, `anon ${m} ${p}`);
@@ -102,6 +104,9 @@ describe('admin console', { skip: !dbUp && 'MongoDB unavailable' }, () => {
   });
 
   describe('data health', () => {
+    before(() => {
+      setTransport(fx.fakeTransport([[/overpass/, { body: fx.overpass }], [/./, { status: 503, body: {} }]]));
+    });
     it('overview reports real counts', async () => {
       const r = await admin.get('/api/admin/overview');
       assert.equal(r.status, 200);
@@ -109,6 +114,13 @@ describe('admin console', { skip: !dbUp && 'MongoDB unavailable' }, () => {
       assert.ok(d.localities.total >= 2 && d.localities.demo >= 1 && d.localities.empty >= 1);
       assert.ok(d.users.admins >= 1 && d.users.withMfa >= 1);
       assert.equal(r.headers.get('cache-control'), 'no-store');
+    });
+    it('exposes only bounded process counters behind MFA', async () => {
+      const r = await admin.get('/api/admin/metrics');
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.ok(r.body.data.http.count > 0 && r.body.data.http.ms > 0);
+      for (const section of Object.values(r.body.data)) assert.ok(Object.values(section).every(Number.isFinite));
     });
     it('lists localities with data state and filters', async () => {
       const all = await admin.get('/api/admin/localities');
@@ -120,7 +132,6 @@ describe('admin console', { skip: !dbUp && 'MongoDB unavailable' }, () => {
       assert.equal((await admin.get('/api/admin/localities?data=bogus')).status, 400);
     });
     it('queues a refresh even when on-demand ingestion is off, records the run, and audits it', async () => {
-      setTransport(fx.fakeTransport([[/overpass/, { body: fx.overpass }], [/./, { status: 503, body: {} }]]));
       const r = await admin.post(`/api/admin/localities/${nb._id}/refresh`, {});
       assert.equal(r.status, 200); assert.equal(r.body.data.queued, true);
       for (let i = 0; i < 60; i++) { const l = (await admin.get('/api/admin/localities?q=kothrud')).body.data[0]; if (!['running', 'queued'].includes(l.ingestion.status)) break; await new Promise((x) => setTimeout(x, 250)); }
@@ -133,6 +144,11 @@ describe('admin console', { skip: !dbUp && 'MongoDB unavailable' }, () => {
     });
     it('refresh-stale queues localities not refreshed recently', async () => {
       const r = await admin.post('/api/admin/localities/refresh-stale', { olderThanHours: 1 });
+      // Finish the background jobs before restoring the clock, transport and database.
+      for (let i = 0; i < 150 && Object.values(await ingestionQueueState()).some(Boolean); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      assert.deepEqual(await ingestionQueueState(), { active: 0, queued: 0 });
       assert.equal(r.status, 200); assert.ok(r.body.data.considered >= 1);
       assert.equal((await admin.post('/api/admin/localities/refresh-stale', { olderThanHours: 1, url: 'x' })).status, 400);
     });
@@ -201,6 +217,7 @@ describe('admin console', { skip: !dbUp && 'MongoDB unavailable' }, () => {
       assert.ok(lastAdmin >= 1);
       // restore for later tests
       await User.updateOne({ _id: me._id }, { $set: { role: 'admin' } });
+      // eslint-disable-next-line require-atomic-updates -- this sequential suite restores its shared admin fixture
       admin = await signInAdmin(adminEmail, adminSecret);
       assert.equal((await admin.req('PATCH', `/api/admin/users/${id}/role`, { role: 'superuser' })).status, 400);
     });

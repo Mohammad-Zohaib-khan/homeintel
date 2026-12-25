@@ -34,8 +34,8 @@ export default function CoverageGlobe() {
   const [active, setActive] = useState(null);
   const [webgl, setWebgl] = useState(true);
   const { data, error } = useResource((s) => nb.search({ sort: 'name', limit: 50 }, s), []);
-  const items = data?.data ?? [];
-  useEffect(() => { import('./ui/3d-globe.jsx').then((m) => setWebgl(m.webglAvailable())).catch(() => setWebgl(false)); }, []);
+  const items = useMemo(() => data?.data ?? [], [data]);
+  useEffect(() => { if (near) import('./ui/3d-globe.jsx').then((m) => setWebgl(m.webglAvailable())).catch(() => setWebgl(false)); }, [near]);
 
   const markers = useMemo(() => items.map((i) => ({
     id: i.slug, lat: i.lat, lng: i.lng, label: i.name, sublabel: fmtScore(i.score.overall),

@@ -27,6 +27,7 @@ const token = (name) => `rgb(${getComputedStyle(document.documentElement).getPro
 export default function HeroMap({ children }) {
   const { data, error, loading } = useResource((s) => nb.search({ sort: 'score', limit: 4 }, s), []);
   const places = useMemo(() => data?.data ?? [], [data]);
+  const [tileError, setTileError] = useState(false);
   const [idx, setIdx] = useState(0);
   const [touring, setTouring] = useState(() => !reducedMotion());
   const [hidden, setHidden] = useState(() => new Set());
@@ -41,7 +42,15 @@ export default function HeroMap({ children }) {
     if (!el.current || map.current) return undefined;
     const fine = window.matchMedia?.('(pointer: fine)').matches;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true, scrollWheelZoom: false, dragging: !!fine, tap: false, keyboard: true, zoomSnap: 0.25 });
-    L.tileLayer(TILE_URL, { maxZoom: 19, maxNativeZoom: 16, attribution: ATTRIBUTION, crossOrigin: true }).addTo(m);
+L.tileLayer(TILE_URL, {
+  maxZoom: 19,
+  maxNativeZoom: 16,
+  attribution: ATTRIBUTION,
+  crossOrigin: true
+})
+  .on('tileerror', () => setTileError(true))
+  .on('tileload', () => setTileError(false))
+  .addTo(m);
     L.control.zoom({ position: 'bottomleft' }).addTo(m);
     m.setView([20.6, 78.9], 5);
     layer.current = L.layerGroup().addTo(m);
@@ -105,6 +114,12 @@ export default function HeroMap({ children }) {
       <div ref={side} className="relative z-10 order-3 grid gap-4 p-4 sm:p-6 lg:absolute lg:bottom-6 lg:right-6 lg:top-6 lg:flex lg:w-[22rem] lg:flex-col lg:justify-between lg:p-0">
         {/* locality switcher */}
         <div role="group" aria-label="Top localities" className="rounded-md border border-line bg-surface p-1.5 shadow-raise">
+          <div className="flex items-center justify-between px-2 py-1.5 text-sm font-medium">
+            Locality scores
+            {places.length > 1 && <button type="button" className="rounded-full bg-accent-soft px-3 py-1 text-xs text-accent"
+              onPointerDown={(e) => e.stopPropagation()} onClick={() => setTouring(!touring)}>{touring ? 'Pause tour' : 'Play tour'}</button>}
+          </div>
+          {tileError && <p role="status" className="px-2 py-1 text-xs text-muted">Map tiles unavailable. Scores and profiles are still accessible.</p>}
           {loading && <Skeleton className="h-9 w-full" />}
           {error && <p className="px-2 py-1.5 text-sm text-muted">Localities could not be loaded. Refresh the page to try again.</p>}
           {!loading && !error && !places.length && <p className="px-2 py-1.5 text-sm text-muted">No localities are loaded yet.</p>}
@@ -124,7 +139,8 @@ export default function HeroMap({ children }) {
         {/* floating score card */}
         <div className="rounded-md border border-line bg-surface p-4 shadow-raise" aria-live="polite">
           {!place ? (
-            <div aria-busy={loading}><Skeleton className="h-6 w-2/3" /><Skeleton className="mt-3 h-24 w-full" /></div>
+            loading ? <div aria-busy="true"><Skeleton className="h-6 w-2/3" /><Skeleton className="mt-3 h-24 w-full" /></div>
+              : <Link to="/explore" className="text-accent underline">Browse the locality directory</Link>
           ) : (
             <>
               <div className="flex items-start gap-4">
@@ -136,7 +152,7 @@ export default function HeroMap({ children }) {
                 </div>
               </div>
               <div className="mt-4 border-t border-line pt-3">
-                <p className="text-sm text-muted">{pois.loading ? 'Loading amenities…' : `${poiList.length} mapped amenities from OpenStreetMap. Choose which to show.`}</p>
+                <p className="text-sm text-muted">{pois.error ? 'Amenities could not be loaded.' : pois.loading ? 'Loading amenities…' : `${poiList.length} mapped amenities. ${demo ? 'Synthetic example.' : 'OpenStreetMap.'} Choose which to show.`}</p>
                 <div role="group" aria-label="Amenity types on the map" className="mt-2 flex flex-wrap gap-1.5">
                   {!pois.loading && POI_GROUPS.filter((g) => counts[g.id]).map((g) => {
                     const on = !hidden.has(g.id);

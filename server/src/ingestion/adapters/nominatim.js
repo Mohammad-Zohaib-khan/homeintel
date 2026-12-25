@@ -9,10 +9,10 @@ export const SOURCE = {
 };
 
 const result = z.object({
-  osm_type: z.string(), osm_id: z.coerce.number(), lat: z.coerce.number(), lon: z.coerce.number(),
+  osm_type: z.string(), osm_id: z.coerce.number(), lat: z.coerce.number().min(-90).max(90), lon: z.coerce.number().min(-180).max(180),
   name: z.string().optional().default(''), display_name: z.string(), addresstype: z.string().optional(),
   boundingbox: z.array(z.coerce.number()).length(4).optional(),
-  address: z.record(z.string()).optional().default({}),
+  address: z.record(z.string(), z.string()).optional().default({}),
 }).passthrough();
 
 const ACCEPTED = new Set(['suburb', 'neighbourhood', 'quarter', 'city_district', 'residential', 'village', 'town', 'city', 'hamlet', 'borough', 'locality', 'county']);

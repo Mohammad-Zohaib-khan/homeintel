@@ -13,8 +13,7 @@ export async function requireAuth(req, _res, next) {
     try { payload = await verifyAccess(token); } catch { throw new AppError(401, 'TOKEN_EXPIRED', 'Session expired'); }
     const user = await User.findById(payload.sub);
     if (!user || user.tokenVersion !== payload.ver) throw AppError.unauthorized();
-    req.user = user;
-    req.auth = { amr: payload.amr === 'mfa' ? 'mfa' : 'pwd' };
+    Object.assign(req, { user, auth: { amr: payload.amr === 'mfa' ? 'mfa' : 'pwd' } });
     next();
   } catch (e) { next(e); }
 }
@@ -28,7 +27,7 @@ export async function optionalAuth(req, _res, next) {
     const token = req.cookies?.[COOKIE.access];
     if (token) {
       const payload = await verifyAccess(token).catch(() => null);
-      if (payload) { const user = await User.findById(payload.sub); if (user && user.tokenVersion === payload.ver) req.user = user; }
+      if (payload) { const user = await User.findById(payload.sub); if (user && user.tokenVersion === payload.ver) Object.assign(req, { user }); }
     }
   } catch { /* anonymous */ }
   next();

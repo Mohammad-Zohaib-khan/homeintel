@@ -5,6 +5,10 @@ client/dist
 .env.*
 !.env.example
 .git
+.phase03
+docs
+**/coverage
+e2e-failure.png
 coverage
 *.log
 server/.dev-secrets.json

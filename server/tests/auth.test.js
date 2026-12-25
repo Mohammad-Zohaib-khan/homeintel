@@ -40,6 +40,42 @@ describe('auth API', { skip: !dbUp && 'MongoDB unavailable' }, () => {
     assert.equal(me.status, 200); assert.equal(me.body.data.user.email, u.email);
   });
 
+  it('bootstraps guests without credentials and keeps protected endpoints private', async () => {
+    const c = newClient();
+    const guest = await c.get('/api/auth/session');
+    assert.deepEqual(guest.body, { data: { user: null } });
+    assert.match(guest.headers.get('cache-control'), /no-store/);
+    assert.deepEqual(c.lastCookies, []);
+    assert.equal((await c.get('/api/auth/me')).status, 401);
+    assert.equal((await c.get('/api/reports')).status, 401);
+    assert.equal((await c.post('/api/auth/refresh', {})).status, 401);
+  });
+
+  it('requires CSRF and rotates a refresh-only session before disclosing the public user', async () => {
+    const c = newClient();
+    const { body } = await c.post('/api/auth/register', creds());
+    const original = c.cookie('hi_rt');
+    c.jar.delete('hi_at|/api');
+    assert.equal((await c.get('/api/auth/session')).status, 401);
+    assert.equal((await c.post('/api/auth/refresh', {}, { csrf: false })).status, 403);
+    assert.equal((await c.post('/api/auth/refresh', {})).status, 200);
+    assert.ok(c.cookie('hi_rt') && original !== c.cookie('hi_rt'));
+    assert.deepEqual((await c.get('/api/auth/session')).body.data, body.data);
+    await c.post('/api/auth/logout-all', {});
+    assert.equal((await c.get('/api/auth/session')).body.data.user, null);
+  });
+
+  it('rejects ambiguous second factors before processing a challenge', async () => {
+    const c = newClient();
+    for (const factor of [{}, { code: '123456', recoveryCode: 'ABCDE-FGHJK' }, { code: 123456 }]) {
+      const r = await c.post('/api/auth/mfa/login', factor);
+      assert.equal(r.status, 400);
+      assert.equal(r.body.error.code, 'VALIDATION_ERROR');
+    }
+    assert.equal((await c.post('/api/auth/mfa/login', { code: '123456' })).status, 401);
+    assert.equal((await c.get('/api/auth/session')).body.data.user, null);
+  });
+
   it('stores the password as Argon2id and never as plaintext', async () => {
     const c = newClient(); const u = creds(); await c.post('/api/auth/register', u);
     const doc = await User.findOne({ email: u.email }).select('+passwordHash');

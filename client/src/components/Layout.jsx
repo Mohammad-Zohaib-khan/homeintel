@@ -37,7 +37,7 @@ function ThemeToggle() {
 
 const PUBLIC_LINKS = [['/explore', 'Explore'], ['/compare', 'Compare'], ['/personalize', 'Priorities']];
 const PRIVATE_LINKS = [['/saved', 'Saved'], ['/reports', 'Reports'], ['/ai', 'Research']];
-const navCls = ({ isActive }) => `relative rounded-md px-2.5 py-2 text-[0.94rem] ${isActive ? 'font-medium text-ink after:absolute after:inset-x-2.5 after:-bottom-[9px] after:h-0.5 after:bg-accent' : 'text-muted hover:text-ink'}`;
+const navCls = ({ isActive }) => `relative rounded-md px-2.5 py-2 text-[0.94rem] ${isActive ? 'font-semibold text-accent bg-accent-soft' : 'text-muted hover:text-ink'}`;
 
 function AccountArea({ mobile, onNavigate }) {
   const { status, user } = useAuth();
@@ -125,7 +125,7 @@ export default function Layout() {
       {navigation.state === 'loading' && <div className="nav-progress" role="progressbar" aria-label="Loading page" />}
       <ScrollRestoration />
       <RouteAnnouncer />
-      <header className="no-print sticky top-0 z-40 border-b border-line bg-ground/92 backdrop-blur-[6px]">
+      <header className="no-print sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur-md">
         <div className="mx-auto flex h-[60px] max-w-6xl items-center gap-4 px-4 sm:px-6">
           <Wordmark />
           <nav aria-label="Primary" className="ml-4 hidden items-center gap-0.5 md:flex">

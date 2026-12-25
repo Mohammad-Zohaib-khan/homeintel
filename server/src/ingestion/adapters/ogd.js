@@ -5,7 +5,7 @@ import { cached } from '../../services/cacheService.js';
 
 // data.gov.in (Open Government Data Platform India) resource API.
 const recordsSchema = z.object({
-  records: z.array(z.record(z.unknown())).default([]),
+  records: z.array(z.record(z.string(), z.unknown())).default([]),
   field: z.array(z.object({ id: z.string(), name: z.string().optional(), type: z.string().optional() }).passthrough()).optional(),
   total: z.coerce.number().optional(), count: z.coerce.number().optional(), title: z.string().optional(),
 }).passthrough();

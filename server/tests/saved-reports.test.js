@@ -137,6 +137,22 @@ describe('saved, comparisons, reports (DB)', { skip: !dbUp && 'MongoDB unavailab
     assert.equal((await anon.get('/api/reports/shared/short')).status, 400);
   });
 
+  it('re-sharing creates a fresh capability and a different account cannot revoke it', async () => {
+    const id = (await alice.post('/api/reports', { neighborhoodIds: [a.slug] })).body.data.id;
+    const path = `/api/reports/${id}/share`;
+    const share = async () => (await alice.post(path, { enabled: true })).body.data.share.token;
+    const first = await share();
+    await alice.post(path, { enabled: false });
+    const next = await share();
+    assert.ok(first !== next);
+    assert.equal((await bob.post(path, { enabled: false })).status, 404);
+    const guest = new Client(base);
+    assert.equal((await guest.get(`/api/reports/shared/${first}`)).status, 404);
+    const current = await guest.get(`/api/reports/shared/${next}`);
+    assert.equal(current.status, 200);
+    assert.equal(current.headers.get('cache-control'), 'no-store');
+  });
+
   it('escapes report titles in the OG page (XSS)', async () => {
     const r = await alice.post('/api/reports', { neighborhoodIds: [a.slug], title: '"><script>alert(1)</script>' });
     const share = await alice.post(`/api/reports/${r.body.data.id}/share`, { enabled: true });

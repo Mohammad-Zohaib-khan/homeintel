@@ -94,11 +94,65 @@ describe('AI agents (DB)', { skip: !dbUp && 'MongoDB unavailable' }, () => {
     assert.equal(r2.status, 201); assert.equal(r2.body.data.ai.status, 'failed'); assert.ok(r2.body.data.content.sections.length === 1);
   });
 
+  it('freezes report evidence before an intervening refresh and detects corruption', async (t) => {
+    const { Report } = await import('../src/models/Report.js');
+    const { Metric } = await import('../src/models/Metric.js');
+    const { verifySnapshot } = await import('../src/services/evidenceService.js');
+    const u = await user();
+    const metric = await Metric.findOne({ neighborhoodId: b._id, key: 'pm25' });
+    const original = Report.create.bind(Report);
+    t.mock.method(Report, 'create', async (data) => {
+      const rep = await original(data);
+      await Metric.updateOne({ _id: metric._id }, { $set: { value: 9876 } });
+      return rep;
+    });
+    let prompt;
+    setProviderForTests('mock', { name: 'mock', model: 'mock-1', available: true, complete: async ({ user }) => {
+      prompt = JSON.parse(user.split('<evidence>')[1].split('</evidence>')[0]);
+      return { text: JSON.stringify({ paragraphs: ['Synthetic evidence only'] }) };
+    } });
+    const res = await u.post('/api/reports', { neighborhoodIds: [b.slug], includeAi: true });
+    assert.equal(res.status, 201);
+    const { id, content } = res.body.data;
+    const row = prompt.find((x) => x.key === 'pm25');
+    assert.equal(row.value, metric.value);
+    assert.equal(row.synthetic, true);
+    assert.equal(row.collectedAt, metric.collectedAt.toISOString());
+    assert.equal(row.freshness, 'fresh');
+    assert.equal(row.id, content.sections[0].evidence.find((m) => m.key === 'pm25').id);
+    const run = await AIRun.findOne({ 'input.reportId': id });
+    const rep = await Report.findById(id);
+    assert.equal(run.input.evidenceRevision, content.aiNarrative.evidenceRevision);
+    assert.equal(run.input.evidenceRevision, content.evidenceRevision);
+    assert.equal(run.evidenceSnapshot, rep.evidenceSnapshot);
+    const snapshot = JSON.parse(rep.evidenceSnapshot);
+    assert.ok(verifySnapshot(snapshot));
+    snapshot.entries[0].metrics[0].value++;
+    assert.equal(verifySnapshot(snapshot), false);
+    await Report.collection.updateOne({ _id: rep._id }, { $set: { evidenceSnapshot: JSON.stringify(snapshot) } });
+    assert.equal((await u.get('/api/reports/' + id)).body.error.code, 'EVIDENCE_INTEGRITY');
+    const legacy = { ...content };
+    delete legacy.evidenceRevision;
+    delete legacy.evidenceVersion;
+    await Report.collection.updateOne({ _id: rep._id }, { $set: { content: JSON.stringify(legacy) }, $unset: { evidenceSnapshot: 1, contentHash: 1 } });
+    assert.equal((await u.get('/api/reports/' + id)).status, 200);
+  });
+
   it('enforces a per-user daily quota', async () => {
     const u = await user();
     let last;
     for (let i = 0; i < 7; i++) last = await u.post('/api/ai/analyze', { agent: 'research', neighborhoodIds: [a.slug] });
     assert.equal(last.status, 429); assert.equal(last.body.error.code, 'AI_QUOTA');
+  });
+
+  it('discards oversized provider collections without persisting or returning raw output', async () => {
+    const text = JSON.stringify({ paragraphs: Array(7).fill('discarded provider content') });
+    setProviderForTests('mock', { name: 'mock', model: 'mock-1', available: true, complete: async () => ({ text }) });
+    const r = await alice.post('/api/ai/analyze', { agent: 'research', neighborhoodIds: [a.slug] });
+    assert.equal(r.body.data.status, 'failed');
+    assert.equal(r.body.data.output, null);
+    assert.match(r.body.data.error, /failed validation/);
+    assert.doesNotMatch(JSON.stringify(await AIRun.findById(r.body.data.id).lean()), /discarded provider content/);
   });
 
   it('reports unavailable cleanly when no provider is configured', async () => {

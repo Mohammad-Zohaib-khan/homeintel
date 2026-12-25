@@ -1,13 +1,11 @@
-import mongoose from 'mongoose';
+import { assertSnapshot, captureEvidence } from './evidenceService.js';
 import { Report } from '../models/Report.js';
-import { Metric } from '../models/Metric.js';
-import { Source } from '../models/Source.js';
 import { SCORING_VERSION } from '../scoring/engine.js';
-import { findNeighborhood, quality } from './neighborhoodService.js';
+import { findNeighborhood } from './neighborhoodService.js';
 import { buildReport } from './reportBuilder.js';
 import { findOwned, ownedFilter } from './ownership.js';
 import { AppError } from '../utils/AppError.js';
-import { randomToken } from '../utils/crypto.js';
+import { randomToken, sha256 } from '../utils/crypto.js';
 import { audit } from './auditService.js';
 
 // Phase 8 attaches an AI narrative through this hook; reports are complete without it.
@@ -16,6 +14,10 @@ export const setNarrativeHook = (fn) => { narrativeHook = fn; };
 
 const view = (rep, { owner = true } = {}) => {
   const content = JSON.parse(rep.content);
+  if (rep.evidenceSnapshot || content.evidenceRevision || rep.contentHash) {
+    if (rep.contentHash !== sha256(rep.content)) throw new AppError(500, 'EVIDENCE_INTEGRITY', 'Report could not be verified');
+    assertSnapshot(JSON.parse(rep.evidenceSnapshot), content.evidenceRevision);
+  }
   return {
     id: owner ? String(rep._id) : undefined, title: rep.title, kind: rep.kind, createdAt: rep.createdAt, scoringVersion: rep.scoringVersion,
     containsDemoData: rep.containsDemoData, ai: { status: rep.ai?.status ?? 'not_requested' },
@@ -33,16 +35,16 @@ export async function createReport(req, { neighborhoodIds, title, includeAi = fa
   const nbs = await Promise.all(neighborhoodIds.map(findNeighborhood));
   if (new Set(nbs.map((n) => String(n._id))).size !== nbs.length) throw AppError.badRequest('Choose different neighborhoods');
   if (await Report.countDocuments({ userId: req.user._id }) >= 200) throw AppError.badRequest('You can keep up to 200 reports. Delete some first.');
-  const neighborhoods = [];
-  for (const nb of nbs) neighborhoods.push({ nb, metrics: await Metric.find({ neighborhoodId: nb._id }).lean(), flags: (await quality(nb.slug)).flags });
+  const snapshot = await captureEvidence(nbs, weights);
   const t = title || (nbs.length === 1 ? `${nbs[0].name}, ${nbs[0].city}` : nbs.map((n) => n.name).join(' vs '));
-  const built = buildReport({ title: t, neighborhoods, weights });
-  const sources = await Source.find({ key: mongoose.trusted({ $in: built.content.sourceKeys }) }).lean();
-  built.content.sources = sources.map((s) => ({ key: s.key, name: s.name, provider: s.provider, url: s.url ?? null, license: s.license, attribution: s.attribution, isDemo: !!s.isDemo }));
+  const built = buildReport({ title: t, neighborhoods: snapshot.entries, weights: snapshot.weights });
+  Object.assign(built.content, { sources: snapshot.sources, generatedAt: snapshot.capturedAt,
+    evidenceRevision: snapshot.revision, evidenceVersion: snapshot.version });
+  const body = JSON.stringify(built.content);
 
   const rep = await Report.create({
     userId: req.user._id, title: t.slice(0, 140), kind: built.kind, neighborhoodIds: nbs.map((n) => n._id), weights,
-    content: JSON.stringify(built.content), scoringVersion: SCORING_VERSION, containsDemoData: built.containsDemoData,
+    content: body, contentHash: sha256(body), evidenceSnapshot: JSON.stringify(snapshot), scoringVersion: SCORING_VERSION, containsDemoData: built.containsDemoData,
     ai: { status: includeAi ? 'pending' : 'not_requested' },
   });
   await audit(req, 'report.create', { userId: req.user._id, meta: { kind: built.kind, n: nbs.length } });
@@ -51,9 +53,9 @@ export async function createReport(req, { neighborhoodIds, title, includeAi = fa
     if (!narrativeHook) { await Report.updateOne({ _id: rep._id }, { $set: { 'ai.status': 'unavailable' } }); }
     else {
       try {
-        const r = await narrativeHook(req, rep, built.content);
+        const r = await narrativeHook(req, rep, built.content, snapshot);
         const content = { ...built.content, aiNarrative: r.narrative };
-        await Report.updateOne({ _id: rep._id }, { $set: { content: JSON.stringify(content), 'ai.status': r.status, 'ai.runId': r.runId ?? null } });
+        await Report.updateOne({ _id: rep._id }, { $set: { content: JSON.stringify(content), contentHash: sha256(JSON.stringify(content)), 'ai.status': r.status, 'ai.runId': r.runId ?? null } });
       } catch { await Report.updateOne({ _id: rep._id }, { $set: { 'ai.status': 'failed' } }); }
     }
   }
@@ -61,7 +63,7 @@ export async function createReport(req, { neighborhoodIds, title, includeAi = fa
 }
 
 export async function listReports(user, { page, limit }) {
-  const [total, rows] = await Promise.all([Report.countDocuments({ userId: user._id }), Report.find({ userId: user._id }).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)]);
+  const [total, rows] = await Promise.all([Report.countDocuments({ userId: user._id }), Report.find({ userId: user._id }).select('-evidenceSnapshot').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)]);
   return { items: rows.map(listView), meta: { total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) } };
 }
 

@@ -10,9 +10,9 @@ export class AiUnavailableError extends Error { constructor(msg = 'The research 
 
 const anthropic = {
   name: 'anthropic', model: env.AI_MODEL || 'claude-sonnet-5-5', available: !!env.ANTHROPIC_API_KEY,
-  async complete({ system, user, maxTokens = 1200 }) {
+  async complete({ system, user, maxTokens = 1200, signal, timeoutMs = env.AI_TIMEOUT_MS }) {
     const { json } = await safeFetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST', timeoutMs: 60000, retries: 1, expect: 'json',
+      method: 'POST', timeoutMs, signal, retries: 0, expect: 'json',
       headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({ model: this.model, max_tokens: maxTokens, temperature: 0.2, system, messages: [{ role: 'user', content: user }] }),
     });
@@ -23,9 +23,9 @@ const anthropic = {
 
 const openai = {
   name: 'openai', model: env.AI_MODEL || 'gpt-4o-mini', available: !!env.OPENAI_API_KEY,
-  async complete({ system, user, maxTokens = 1200 }) {
+  async complete({ system, user, maxTokens = 1200, signal, timeoutMs = env.AI_TIMEOUT_MS }) {
     const { json } = await safeFetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST', timeoutMs: 60000, retries: 1,
+      method: 'POST', timeoutMs, signal, retries: 0,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${env.OPENAI_API_KEY}` },
       body: JSON.stringify({ model: this.model, max_tokens: maxTokens, temperature: 0.2, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
     });
@@ -37,9 +37,9 @@ const openai = {
 // Thinking models spend output tokens on reasoning first, so the budget gets headroom; thought parts are discarded.
 const gemini = {
   name: 'gemini', model: env.AI_MODEL || 'gemini-3.5-flash', available: !!env.GEMINI_API_KEY,
-  async complete({ system, user, maxTokens = 1200 }) {
+  async complete({ system, user, maxTokens = 1200, signal, timeoutMs = env.AI_TIMEOUT_MS }) {
     const { json } = await safeFetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`, {
-      method: 'POST', timeoutMs: 60000, retries: 1,
+      method: 'POST', timeoutMs, signal, retries: 0,
       headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },

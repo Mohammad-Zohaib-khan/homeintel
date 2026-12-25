@@ -1,6 +1,21 @@
 # Real MongoDB for the integration tests:  docker compose -f docker-compose.test.yml up -d
+name: homeintel-test
 services:
-  mongo:
+  redis-test:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6381:6379"]
+    tmpfs: ["/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  mongo-test:
     image: mongo:7
-    ports: ["27017:27017"]
-    tmpfs: ["/data/db"]
+    ports: ["127.0.0.1:27019:27017"]
+    tmpfs: ["/data/db", "/data/configdb"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12

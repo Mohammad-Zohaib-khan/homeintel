@@ -1,6 +1,5 @@
 import { render } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { vi } from 'vitest';
 import { routes } from '../router.jsx';
 import { AppProviders } from '../AppProviders.jsx';
 import { api } from '../lib/api.js';
@@ -12,7 +11,7 @@ const fail = (status, code, message) => Promise.reject(Object.assign(new Error(m
 // Route table of fake server responses, keyed by "METHOD /path".
 export function mockServer(routes = {}) {
   const table = {
-    'GET /auth/me': () => fail(401, 'UNAUTHORIZED', 'Authentication required'),
+    'GET /auth/session': () => reply({ user: null }),
     'GET /neighborhoods/search': () => Promise.resolve({ data: { data: [], meta: { total: 0, page: 1, pages: 1 } } }),
     'GET /neighborhoods/facets': () => reply({ cities: [], total: 0 }),
     ...routes,

@@ -5,7 +5,6 @@ import { Check, Plus, SearchX } from 'lucide-react';
 import { CATEGORIES } from '@homeintel/shared';
 import SearchBox from '../components/SearchBox.jsx';
 import MapView from '../components/data/MapView.jsx';
-import ScaleBar from '../components/data/ScaleBar.jsx';
 import { OriginTag, StatusTag } from '../components/data/Tags.jsx';
 import { EmptyState, ErrorState, ListSkeleton } from '../components/States.jsx';
 import LocalityLookup from '../components/LocalityLookup.jsx';
@@ -59,7 +58,7 @@ export default function Explore() {
 
   const { data: facets } = useResource((s) => nb.facets(s), []);
   const { data, error, loading, reload } = useResource((s) => nb.search({ q: q || undefined, city: city || undefined, sort, page, limit: 20 }, s), [q, city, sort, page]);
-  const items = data?.data ?? []; const meta = data?.meta;
+  const items = useMemo(() => data?.data ?? [], [data]); const meta = data?.meta;
 
   const pins = useMemo(() => items.map((i) => ({ id: i.id, lat: i.lat, lng: i.lng, label: fmtScore(i.score.overall), title: `${i.name}, score ${fmtScore(i.score.overall)}`, demo: i.score.dataMix.isDemo, slug: i.slug })), [items]);
   const onPin = (id) => { const it = items.find((i) => i.id === id); document.getElementById(`row-${it?.slug}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); setHover(id); };

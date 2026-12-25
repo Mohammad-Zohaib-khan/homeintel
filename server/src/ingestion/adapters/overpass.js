@@ -48,10 +48,11 @@ const elementSchema = z.object({
   type: z.enum(['node', 'way', 'relation']), id: z.number(),
   lat: z.number().optional(), lon: z.number().optional(),
   center: z.object({ lat: z.number(), lon: z.number() }).optional(),
-  tags: z.record(z.string()).optional(),
+  tags: z.record(z.string(), z.string()).optional(),
 }).passthrough();
 const responseSchema = z.object({ elements: z.array(z.unknown()) }).passthrough();
 
+// eslint-disable-next-line no-control-regex -- intentionally filter ASCII control characters
 const cleanName = (s) => (s ? String(s).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 200) : null);
 
 /** Fetches and normalizes amenities around a point. Returns { pois, fetchedAt, cached }. */
@@ -68,7 +69,7 @@ export async function fetchAmenities(lat, lng) {
     if (!p.success) continue;
     const el = p.data;
     const plat = el.lat ?? el.center?.lat; const plng = el.lon ?? el.center?.lon;
-    if (plat == null || plng == null) continue;
+    if (plat == null || plng == null || Math.abs(plat) > 90 || Math.abs(plng) > 180) continue;
     const type = classify(el.tags);
     if (!type) continue;
     const ref = `osm:${el.type}/${el.id}`;

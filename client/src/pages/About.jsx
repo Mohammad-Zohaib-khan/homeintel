@@ -62,7 +62,7 @@ export default function About() {
           ['Why does OpenStreetMap show fewer schools than I know exist?', 'OpenStreetMap is mapped by volunteers and coverage varies by city. Counts reflect what is mapped. You can improve it by contributing to OpenStreetMap.'],
           ['How fresh is the data?', 'Air quality is refreshed when a profile is refreshed and flagged as stale after 3 days. Amenities are cached for a week and flagged after 4 months. Crime tables are annual.'],
           ['Can I add a locality?', 'Yes. Signed-in users can search for any Indian locality on Explore; HomeIntel finds it on OpenStreetMap and starts collecting its data.'],
-          ['Is my data sold or tracked?', <>No. There are no analytics or advertising trackers. See the <Link to="/privacy" className="text-accent underline">privacy notice</Link>.</>],
+          ['Is my data sold or tracked?', <span key="answer">No. There are no analytics or advertising trackers. See the <Link to="/privacy" className="text-accent underline">privacy notice</Link>.</span>],
         ]} />
       </section>
     </div>

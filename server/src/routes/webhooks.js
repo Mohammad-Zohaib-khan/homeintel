@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { verifyWebhook } from '../middleware/webhookSignature.js';
 import { validate } from '../middleware/validate.js';
 import { Neighborhood } from '../models/Neighborhood.js';
-import { enqueueIngestion } from '../ingestion/pipeline.js';
+import { enqueueMany } from '../ingestion/queue.js';
 import { ok } from '../utils/respond.js';
 import { logger } from '../config/logger.js';
 
@@ -28,7 +28,7 @@ r.post('/ingestion', verifyWebhook, validate({ body }), async (req, res, next) =
       const before = new Date(Date.now() - b.olderThanHours * 3600e3);
       targets = await Neighborhood.find({ $or: [{ 'ingestion.lastRunAt': null }, { 'ingestion.lastRunAt': mongoose.trusted({ $lt: before }) }] }, { _id: 1, slug: 1 }).limit(b.limit);
     }
-    const queued = targets.filter((n) => enqueueIngestion(n._id, 'webhook')).map((n) => n.slug);
+    const queued = await enqueueMany(targets, 'webhook', { requestId: req.id });
     logger.info({ event: b.event, queued: queued.length }, 'webhook accepted');
     ok(res, { accepted: true, queued });
   } catch (e) { next(e); }

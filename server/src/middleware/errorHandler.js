@@ -1,11 +1,8 @@
 import { ZodError } from 'zod';
 import { AppError } from '../utils/AppError.js';
 import { logger } from '../config/logger.js';
-import { env } from '../config/env.js';
-
 export const notFoundHandler = (req, _res, next) => next(AppError.notFound(`Route ${req.method} ${req.path} not found`));
 
-// eslint-disable-next-line no-unused-vars
 export const errorHandler = (err, req, res, _next) => {
   let status = 500, code = 'INTERNAL_ERROR', message = 'Something went wrong', details;
   if (err instanceof ZodError) {
@@ -21,7 +18,7 @@ export const errorHandler = (err, req, res, _next) => {
     status = 403; code = 'CORS_DENIED'; message = 'Origin not allowed';
   }
   if (status >= 500) {
-    logger.error({ err: { name: err?.name, message: err?.message, stack: env.isProd ? undefined : err?.stack }, path: req.path }, 'unhandled error');
+    logger.error({ reqId: req.id, code, route: req.route?.path ?? 'other' }, 'unhandled error');
   }
   res.status(status).json({ error: { code, message, ...(details ? { details } : {}) } });
 };

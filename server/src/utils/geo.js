@@ -1,3 +1,11 @@
+export const point = (lat, lng) => ({ type: 'Point', coordinates: [lng, lat] });
+
+// Each suffix starts on a word boundary, preserving multi-word prefix matches.
+export function searchFields(name, key) {
+  const words = key.split(' ');
+  return { nameKey: normName(name), searchTerms: words.map((_, i) => words.slice(i).join(' ').slice(0, 80)) };
+}
+
 const R = 6371008.8;
 const rad = (d) => (d * Math.PI) / 180;
 export function haversineM(lat1, lng1, lat2, lng2) {

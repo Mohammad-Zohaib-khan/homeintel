@@ -2,6 +2,7 @@ import { createBrowserRouter } from 'react-router';
 import Layout from './components/Layout.jsx';
 import RouteError from './components/RouteError.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
+import { ListSkeleton } from './components/States.jsx';
 
 // Route-level code splitting: each page ships as its own chunk and loads on demand.
 const page = (loader) => async () => ({ Component: (await loader()).default });
@@ -10,6 +11,7 @@ export const routes = [
   {
     path: '/',
     Component: Layout,
+    HydrateFallback: () => <ListSkeleton label="Loading page" />,
     ErrorBoundary: RouteError,
     children: [
       { index: true, lazy: page(() => import('./pages/Home.jsx')) },

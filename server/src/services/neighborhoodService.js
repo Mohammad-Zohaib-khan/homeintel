@@ -9,11 +9,10 @@ import { DEFAULT_WEIGHTS } from '@homeintel/shared';
 import { AppError } from '../utils/AppError.js';
 import { normName } from '../utils/geo.js';
 import { geocode } from '../ingestion/adapters/nominatim.js';
-import { enqueueIngestion } from '../ingestion/pipeline.js';
+import { enqueueIngestion } from '../ingestion/queue.js';
+import { cachedPublic } from './operations.js';
 import { upsertLocality, slugFor } from './localityService.js';
 import { audit } from './auditService.js';
-
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function weightsFor(req, explicit) {
   if (explicit) return normalizeWeights(explicit);
@@ -37,31 +36,63 @@ async function metricsByNeighborhood(ids) {
 }
 
 const summarize = (nb, score) => ({
-  ...nb.toSummary(),
+  ...Neighborhood.prototype.toSummary.call(nb),
   score: { overall: score.overall, band: score.band, coverage: score.coverage, status: score.status, dataMix: score.dataMix,
     categories: score.categories.map((c) => ({ id: c.id, score: c.score, band: c.band, status: c.status })) },
 });
 
-const SORTS = { name: (a, b) => a.name.localeCompare(b.name), score: (a, b) => (b.score.overall ?? -1) - (a.score.overall ?? -1) || a.name.localeCompare(b.name) };
-
-export async function search({ q, city, state, sort = 'score', page = 1, limit = 20 }, weights) {
+export function searchFilter({ q, city, state }) {
   const filter = {};
-  if (q) {
-    const key = normName(q);
-    if (!key) return { items: [], meta: { total: 0, page, limit, pages: 1, weights } };
-    filter.searchKey = new RegExp(`(^|\\s)${escapeRe(key)}`);
-  }
+  // normName restricts keys to ASCII letters, digits and spaces.
+  if (q) filter.searchTerms = new RegExp('^' + normName(q));
   if (city) filter.city = city;
   if (state) filter.state = state;
-  const docs = await Neighborhood.find(filter).limit(500);
-  const mm = await metricsByNeighborhood(docs.map((d) => d._id));
-  let items = docs.map((d) => summarize(d, scoreNeighborhood(mm.get(String(d._id)), weights)));
-  if (q) { // exact/prefix name matches first
-    const key = normName(q);
-    items.sort((a, b) => Number(!normName(a.name).startsWith(key)) - Number(!normName(b.name).startsWith(key)) || SORTS[sort](a, b));
-  } else items.sort(SORTS[sort]);
-  const total = items.length;
-  items = items.slice((page - 1) * limit, page * limit);
+  return filter;
+}
+
+export function namePage(filter, key, skip, limit) {
+  const steps = [{ $match: filter }];
+  if (key) steps.push({ $set: { preferred: { $eq: [{ $indexOfCP: ['$nameKey', key] }, 0] } } });
+  steps.push({ $sort: { ...(key && { preferred: -1 }), name: 1, _id: 1 } }, { $skip: skip }, { $limit: limit });
+  return Neighborhood.aggregate(steps).collation({ locale: 'en' });
+}
+
+export async function search({ q, city, state, sort = 'score', page = 1, limit = 20 }, weights) {
+  const key = normName(q);
+  const skip = (page - 1) * limit;
+  const filter = searchFilter({ q, city, state });
+  let total = 0;
+  let items = [];
+  const scoreBatch = async (docs) => {
+    const mm = await metricsByNeighborhood(docs.map((d) => d._id));
+    return docs.map((d) => summarize(d, scoreNeighborhood(mm.get(String(d._id)), weights)));
+  };
+  if (q && !key) return { items, meta: { total, page, limit, pages: 1, weights } };
+  if (sort === 'name') {
+    const count = Neighborhood.countDocuments(filter);
+    if (!Object.keys(filter).length) count.hint('_id_');
+    const [size, docs] = await Promise.all([count, namePage(filter, key, skip, limit)]);
+    total = size;
+    items = await scoreBatch(docs);
+  } else {
+    // Weighted ranking must consider every match. Bound metric reads and retain only
+    // the top page * limit after each batch. The ID breaks ties across cursor batches.
+    const compare = (a, b) => Number(b.preferred) - Number(a.preferred)
+      || (b.score.overall ?? -1) - (a.score.overall ?? -1)
+      || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    const cursor = Neighborhood.find(filter, '-searchTerms -searchKey -ingestion.providers -bbox -geocodeSource -location').lean().cursor();
+    await cursor.eachAsync(async (docs) => {
+      const scored = await scoreBatch(docs);
+      total += docs.length;
+      for (const row of scored) {
+        row.preferred = normName(row.name).startsWith(key);
+        items.push(row);
+      }
+      items.sort(compare);
+      if (items.length > skip + limit) items.length = skip + limit;
+    }, { batchSize: 512 });
+    items = items.slice(skip).map(({ preferred: _preferred, ...row }) => row);
+  }
   return { items, meta: { total, page, limit, pages: Math.max(1, Math.ceil(total / limit)), weights } };
 }
 
@@ -105,16 +136,20 @@ export async function sources(idOrSlug) {
 
 export async function history(idOrSlug, key) {
   const nb = await findNeighborhood(idOrSlug);
-  const rows = await HistoricalMetric.find({ neighborhoodId: nb._id, key }).sort({ observedAt: 1 }).limit(400).lean();
-  return rows.map((r) => ({ observedAt: r.observedAt, value: r.value, unit: r.unit, period: r.period, origin: r.origin, sourceKey: r.sourceKey }));
+  return cachedPublic(`history:${nb._id}:${nb.dataRevision}:${key}`, async () => {
+    const rows = await HistoricalMetric.find({ neighborhoodId: nb._id, key }).sort({ observedAt: 1 }).limit(400).lean();
+    return rows.map((r) => ({ observedAt: r.observedAt, value: r.value, unit: r.unit, period: r.period, origin: r.origin, sourceKey: r.sourceKey }));
+  });
 }
 
 export async function pois(idOrSlug, { type, limit = 300 }) {
   const nb = await findNeighborhood(idOrSlug);
   const filter = { neighborhoodId: nb._id };
   if (type) filter.type = type;
-  const rows = await Poi.find(filter).sort({ distanceM: 1 }).limit(limit).lean();
-  return rows.map((p) => ({ id: p.ref, type: p.type, name: p.name ?? null, lat: p.lat, lng: p.lng, distanceM: p.distanceM, origin: p.origin, sourceKey: p.sourceKey }));
+  return cachedPublic(`pois:${nb._id}:${nb.dataRevision}:${type ?? ''}:${limit}`, async () => {
+    const rows = await Poi.find(filter).sort({ distanceM: 1 }).limit(limit).lean();
+    return rows.map((p) => ({ id: p.ref, type: p.type, name: p.name ?? null, lat: p.lat, lng: p.lng, distanceM: p.distanceM, origin: p.origin, sourceKey: p.sourceKey }));
+  });
 }
 
 /** Deterministic data-quality review: stale, low-confidence, coarse, contradictory, demo, provider failures. Pure. */
@@ -150,7 +185,7 @@ export async function compare(ids, weights) {
 // ---- resolving new localities ------------------------------------------------------------------
 export async function lookup(q) {
   let candidates;
-  try { candidates = await geocode(q); } catch (e) { throw new AppError(503, 'GEOCODER_UNAVAILABLE', 'The location service is unavailable right now. Try one of the localities already in HomeIntel.'); }
+  try { candidates = await geocode(q); } catch { throw new AppError(503, 'GEOCODER_UNAVAILABLE', 'The location service is unavailable right now. Try one of the localities already in HomeIntel.'); }
   const existing = new Set((await Neighborhood.find({ slug: mongoose.trusted({ $in: candidates.map(slugFor) }) }, { slug: 1 }).lean()).map((d) => d.slug));
   return candidates.map((c) => ({ ref: c.ref, name: c.name, city: c.city, district: c.district ?? null, state: c.state, displayName: c.displayName, lat: c.lat, lng: c.lng, exists: existing.has(slugFor(c)), slug: slugFor(c) }));
 }
@@ -162,7 +197,13 @@ export async function createFromLookup(req, { q, ref }) {
   if (!c) throw AppError.badRequest('That location could not be confirmed. Search again.');
   const nb = await upsertLocality(c, { origin: 'live', geocodeSource: { provider: 'nominatim', ref: c.ref, license: 'ODbL 1.0' }, createdBy: req.user._id });
   await audit(req, 'neighborhood.create', { userId: req.user._id, meta: { slug: nb.slug } });
-  const queued = enqueueIngestion(nb._id, 'on_demand');
+  // The locality is already committed. Preserve the creation response on queue outage.
+  let queued;
+  try { queued = await enqueueIngestion(nb._id, 'on_demand', { requestId: req.id }); }
+  catch (error) {
+    if (error.code !== 'QUEUE_UNAVAILABLE') throw error;
+    return { neighborhood: nb.toSummary(), ingestionQueued: false, ingestionUnavailable: true };
+  }
   return { neighborhood: nb.toSummary(), ingestionQueued: queued };
 }
 
@@ -173,7 +214,7 @@ export async function refresh(req, idOrSlug) {
   if (last && Date.now() - new Date(last).getTime() < REFRESH_COOLDOWN_MS) {
     throw new AppError(429, 'REFRESH_COOLDOWN', `This neighborhood was refreshed recently. Try again after ${new Date(new Date(last).getTime() + REFRESH_COOLDOWN_MS).toISOString()}.`);
   }
-  const queued = enqueueIngestion(nb._id, 'refresh');
+  const queued = await enqueueIngestion(nb._id, 'refresh', { requestId: req.id });
   await audit(req, 'neighborhood.refresh', { userId: req.user._id, meta: { slug: nb.slug, queued } });
   return { queued, status: queued ? 'queued' : nb.ingestion?.status ?? 'idle' };
 }

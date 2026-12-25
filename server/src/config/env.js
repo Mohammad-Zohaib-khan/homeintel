@@ -1,9 +1,16 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+
+// npm workspace scripts run in server/, while seed and admin scripts run at the root.
+// Keep process variables and a workspace-specific .env ahead of the shared defaults.
+if (process.env.NODE_ENV !== 'test') {
+  const rootEnv = fileURLToPath(new URL('../../../.env', import.meta.url));
+  dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || [...new Set([path.resolve('.env'), rootEnv])] });
+}
 
 const hex = (n) => z.string().regex(new RegExp(`^[0-9a-fA-F]{${n}}$`), `must be ${n} hex chars`);
 const isProd = process.env.NODE_ENV === 'production';
@@ -11,8 +18,11 @@ const emptyToUndef = (v) => (v === '' ? undefined : v);
 const opt = (s) => z.preprocess(emptyToUndef, s.optional());
 
 const schema = z.object({
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://127.0.0.1:6380'),
+  PUBLIC_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).max(86400).default(120),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5000),
+  API_HOST: opt(z.union([z.ipv4(), z.ipv6()])),
   CLIENT_ORIGINS: z.string().default('http://localhost:5173'),
   MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/homeintel'),
   JWT_ACCESS_SECRET: opt(z.string().min(32)),
@@ -33,6 +43,7 @@ const schema = z.object({
   DATA_GOV_IN_API_KEY: opt(z.string()),
   AI_PROVIDER: z.enum(['none', 'anthropic', 'openai', 'gemini', 'mock']).default('none'),
   AI_MODEL: opt(z.string().max(100)),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(35000).default(25000),
   AI_DAILY_LIMIT: z.coerce.number().int().positive().default(30),
   PUBLIC_APP_URL: z.string().url().default('http://localhost:5173'),
   ANTHROPIC_API_KEY: opt(z.string()),
@@ -91,6 +102,8 @@ const fallback = (!e.JWT_ACCESS_SECRET || !e.MFA_ENCRYPTION_KEY) ? devSecrets() 
 
 export const env = Object.freeze({
   ...e,
+  // Tests never inherit a development or hosted Redis target.
+  REDIS_URL: e.NODE_ENV === 'test' ? 'redis://127.0.0.1:6381' : e.REDIS_URL,
   isProd,
   isTest: e.NODE_ENV === 'test',
   clientOrigins: e.CLIENT_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),

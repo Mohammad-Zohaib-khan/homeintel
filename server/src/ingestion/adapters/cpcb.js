@@ -12,7 +12,7 @@ const pick = (r, ...keys) => keys.map((k) => r[k]).find((v) => v !== undefined);
 
 /** Nearest CPCB station (in the neighborhood's state) with readings; returns per-pollutant values as published. */
 export async function fetchCpcb(lat, lng, state) {
-  const { records, fetchedAt } = await fetchResource(env.CPCB_AQI_RESOURCE_ID, { filters: { state }, limit: 2000, ttlMs: 3 * 3600 * 1000 });
+  const { records, fetchedAt, cached } = await fetchResource(env.CPCB_AQI_RESOURCE_ID, { filters: { state }, limit: 2000, ttlMs: 3 * 3600 * 1000 });
   const stations = new Map();
   for (const r of records) {
     const slat = num(r.latitude), slng = num(r.longitude);
@@ -24,7 +24,7 @@ export async function fetchCpcb(lat, lng, state) {
     stations.get(key).pollutants[pollutant] = avg;
   }
   const ranked = [...stations.values()].map((s) => ({ ...s, distanceKm: haversineM(lat, lng, s.lat, s.lng) / 1000 })).sort((a, b) => a.distanceKm - b.distanceKm);
-  return { station: ranked[0] ?? null, fetchedAt, valueKind: env.CPCB_VALUE_KIND };
+  return { station: ranked[0] ?? null, fetchedAt, cached, valueKind: env.CPCB_VALUE_KIND };
 }
 
 // "dd-mm-yyyy hh:mm:ss" (as published) → Date (IST)
